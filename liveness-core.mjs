@@ -278,7 +278,7 @@ function hasApplyControl(controls = []) {
   return controls.some((control) => APPLY_PATTERNS.some((pattern) => pattern.test(control)));
 }
 
-export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '', bodyText: rawBodyText = '', applyControls: rawApplyControls = [], now = new Date() } = {}) {
+export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '', bodyText: rawBodyText = '', applyControls: rawApplyControls = [], validThrough = '', now = new Date() } = {}) {
   const bodyLines = normalizeForMatch(rawBodyText, { keepLineBreaks: true });
   const bodyText = bodyLines.replace(/\n/g, ' ');
   const applyControls = (Array.isArray(rawApplyControls) ? rawApplyControls : []).map((control) => normalizeForMatch(control));
@@ -355,6 +355,14 @@ export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '',
   const pastDeadline = deadlinePassed(bodyText, now);
   if (pastDeadline) {
     return { result: 'expired', code: 'deadline_passed', reason: `application deadline passed: ${pastDeadline}` };
+  }
+
+  // JobPosting JSON-LD validThrough is how Google asks employers to expire a
+  // closed job, and the Apply button usually survives it. One day of grace
+  // absorbs a date-only value read in another time zone.
+  const validThroughMs = typeof validThrough === 'string' ? Date.parse(validThrough) : NaN;
+  if (Number.isFinite(validThroughMs) && validThroughMs + 864e5 < now.getTime()) {
+    return { result: 'expired', code: 'valid_through_passed', reason: `JSON-LD validThrough ${validThrough} passed` };
   }
 
   if (hasApplyControl(applyControls)) {

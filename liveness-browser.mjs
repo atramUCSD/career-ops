@@ -661,6 +661,21 @@ async function readLiveness(page, url, { extraSettleMs = 0, timeoutRetry = true 
       };
       let bodyText = await page.evaluate(() => document.body?.innerText ?? '');
       let applyControls = await page.evaluate(extractApplyControls, walkArgs);
+      // Another posting's JSON-LD says nothing about the one requested.
+      const validThrough = anotherPosting ? '' : await page.evaluate(() => {
+        for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
+          let parsed;
+          try { parsed = JSON.parse(el.textContent || 'null'); } catch { continue; }
+          const nodes = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.['@graph']) ? parsed['@graph'] : [parsed];
+          for (const node of nodes) {
+            const types = [].concat(node?.['@type'] ?? []);
+            if (types.some((t) => typeof t === 'string' && /(^|\/)JobPosting$/.test(t)) && typeof node.validThrough === 'string') {
+              return node.validThrough;
+            }
+          }
+        }
+        return '';
+      });
       for (const frame of childFrames(finalUrl)) {
         try {
           const text = await frame.evaluate(() => document.body?.innerText ?? '');
@@ -670,7 +685,7 @@ async function readLiveness(page, url, { extraSettleMs = 0, timeoutRetry = true 
           // detached or cross-origin mid-read; the rest of the reading still stands
         }
       }
-      return { finalUrl, bodyText, applyControls };
+      return { finalUrl, bodyText, applyControls, validThrough };
     };
 
     // Read the page until the verdict is decisive, the request guard has
