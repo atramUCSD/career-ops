@@ -51,7 +51,7 @@ export function AiSearchBox({
     <div>
       <style>{STYLE}</style>
       <div className="co-aibox field-focus-within p-4">
-        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-brand">
+        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-brand-text">
           <Sparkles aria-hidden className="size-3.5" /> Describe the role — an AI hunts the open web for it
         </div>
         <textarea

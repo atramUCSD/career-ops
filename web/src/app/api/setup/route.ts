@@ -56,7 +56,7 @@ function yamlFile(target: YamlTarget): [file: string, template: string, label: s
     case "alerts":
       return [path.join(root, "config", "alerts.yml"), path.join(careerOpsRoot(), "config", "alerts.example.yml"), "config/alerts.yml"];
     case "profile":
-      return [getProfilePath(root), path.join(careerOpsRoot(), "config", "profile.example.yml"), "config/profile.yml"];
+      return [getProfilePath(root), codeFile("config", "profile.example.yml"), "config/profile.yml"];
     case "lanes":
       return [path.join(root, "config", "lanes.yml"), path.join(careerOpsRoot(), "config", "lanes.example.yml"), "config/lanes.yml"];
   }
@@ -137,7 +137,7 @@ async function addCompanies(names: string[]): Promise<Record<string, unknown>> {
     execFile(
       process.execPath,
       [rootScript("discover-ats"), ...names, "--write"],
-      { cwd: careerOpsRoot(), env, timeout: 120_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      { cwd: resolveCodeRoot(process.cwd(), process.env), env, timeout: 120_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         if (error) {
           return resolve({ error: error.killed ? "discover-ats timed out after 120 seconds" : lastLine(stderr) || error.message });

@@ -58,24 +58,14 @@ it is how the app finds the user's files, and it keeps your real pipeline out of
 welcome, design and feature proposals are routed to Discussion #156 so the surface
 stays coherent. That is a routing decision, not a judgement on the work.
 
-<!-- The block below is written and re-added by `next dev`. It is committed
-     deliberately: keeping it in the file means Next updates only the marked
-     region and never scaffolds a separate CLAUDE.md, so an agent's instructions
-     here stay reviewable in a diff instead of appearing untracked. -->
+## Next.js version
 
-<!-- BEGIN:nextjs-agent-rules -->
-
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
+This app runs a recent Next.js whose APIs and conventions may differ from your
+training data: read the relevant guide in `node_modules/next/dist/docs/` before
+writing code. `agentRules: false` in `next.config.mjs` stops `next dev` from
+rewriting this file.
 
 # career-ops web
-
-The generated block above is rewritten by `next dev`; edit outside its markers.
 
 Every visual change (tokens, type, spacing, motion, primitives) follows the design contract below.
 
@@ -106,15 +96,19 @@ Never join paths from `process.cwd()` directly — that silently resolves to
 
 ### Profiles
 
-`careerOpsRoot()` is the *code* root: scripts, `modes/`, templates, system
-files like `tracker-aliases.json`. The *data* root is `userRoot()` — the owner's
-checkout, or `profiles/<name>/` when a profile is active (the picker in the
-shell; `/api/profiles`). Join every user-layer path from `userRoot()`.
+The *code* root is `resolveCodeRoot(process.cwd(), process.env)`
+(`src/lib/core/code-root.mjs`): scripts, `modes/`, templates, system files like
+`tracker-aliases.json`. Reach a file there through `rootScript()` or
+`codeFile()`. `careerOpsRoot()` is the owner's data root. The *active* data root
+is `userRoot()`: `careerOpsRoot()`, or `profiles/<name>/` when a profile is
+active (the picker in the shell; `/api/profiles`). Join every user-layer path
+from `userRoot()`, never from `careerOpsRoot()`, or a profile reads the owner's
+files.
 
 - The active profile is a server-side file (`.career-ops-web/active-profile`),
   not a cookie, so `userRoot()` stays synchronous. One server, one active
   profile: every open tab follows a switch.
-- Spawned core scripts keep `cwd = careerOpsRoot()` and get
+- Spawned core scripts run with `cwd` at the code root and get
   `env: await spawnEnv()`, which layers the core's `CAREER_OPS_*` overrides
   (`profiles.mjs` `profileEnv`). A script with no override for a file it reads
   needs an explicit path argument instead (see `review/page.tsx`).

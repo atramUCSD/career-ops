@@ -1,19 +1,35 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FileDown, Loader2, FileText, RotateCcw, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useJobs } from "@/components/jobs/job-store";
 import { CostBadge } from "@/components/cost/cost-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { pdfButtonState, type PdfFailure } from "@/lib/pdf-button-state.mjs";
+import { CvPdfFileActions } from "@/components/cv-pdf-file-actions";
+import { pdfButtonState, pdfJobRefreshesReport, type PdfFailure } from "@/lib/pdf-button-state.mjs";
+import { pipelineQuery } from "@/lib/pipeline-navigation.mjs";
+
+const quietPill = `${buttonVariants({ variant: "secondary", size: "sm" })} text-muted hover:border-brand/40 hover:text-brand-text`;
 
 // Fires the real career-ops `pdf` mode (worker kind "pdf") to generate an
 // ATS-optimized CV tailored to THIS offer → output/cv-… + marks the tracker.
-// Once a tailored CV exists (tracker PDF ✅, or a pdf worker just finished), it
-// becomes a "View tailored CV" link (served by /api/cv-pdf) + a regenerate icon.
-export function GeneratePdfButton({ n, company, pdfReady }: { n: string; company: string; pdfReady: boolean }) {
+export function GeneratePdfButton({ n, company, onDisk }: { n: string; company: string; onDisk: boolean }) {
   const { jobs, startJob } = useJobs();
+  const router = useRouter();
+  const listQuery = pipelineQuery(useSearchParams().toString());
+  useEffect(() => {
+    const onDone = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail : null;
+      if (pdfJobRefreshesReport(detail, n)) router.refresh();
+    };
+    window.addEventListener("co-job-done", onDone);
+    return () => window.removeEventListener("co-job-done", onDone);
+  }, [n, router]);
+  const jobQuery = listQuery ? `?${listQuery}` : "";
+  const studioHref = `/pipeline/${encodeURIComponent(n)}/cv-studio${jobQuery}`;
+  const viewHref = `/api/cv-pdf?n=${encodeURIComponent(n)}&company=${encodeURIComponent(company)}`;
   const job = useMemo(
     () => jobs.filter((j) => j.kind === "pdf" && j.input === n).sort((a, b) => b.startedAt - a.startedAt)[0],
     [jobs, n],
@@ -21,11 +37,11 @@ export function GeneratePdfButton({ n, company, pdfReady }: { n: string; company
   const generate = () =>
     startJob({ title: `CV PDF · ${company}`, subtitle: "tailored for this role", kind: "pdf", input: n, page: `/pipeline/${n}` });
 
-  const state = pdfButtonState(job, pdfReady);
+  const state = pdfButtonState(job, onDisk);
 
   if (state.kind === "running")
     return (
-      <Link href={`/jobs/${state.jobId}`} className={buttonVariants({ variant: "soft", size: "sm" })}>
+      <Link href={`/jobs/${state.jobId}${jobQuery}`} className={buttonVariants({ variant: "soft", size: "sm" })}>
         <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" /> Generating CV…
       </Link>
     );
@@ -34,14 +50,15 @@ export function GeneratePdfButton({ n, company, pdfReady }: { n: string; company
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
         <a
-          href={`/api/cv-pdf?n=${encodeURIComponent(n)}&company=${encodeURIComponent(company)}`}
+          href={viewHref}
           target="_blank"
           rel="noreferrer"
           className={buttonVariants({ variant: "soft", size: "sm" })}
         >
           <FileText aria-hidden className="size-3.5" /> View tailored CV
         </a>
-        <Link href={`/pipeline/${encodeURIComponent(n)}/cv-studio`} className={buttonVariants({ variant: "soft", size: "sm" })}>
+        <CvPdfFileActions viewHref={viewHref} className={quietPill} />
+        <Link href={studioHref} className={buttonVariants({ variant: "soft", size: "sm" })}>
           <SlidersHorizontal aria-hidden className="size-3.5" /> Review and customize
         </Link>
         <Button
@@ -50,11 +67,11 @@ export function GeneratePdfButton({ n, company, pdfReady }: { n: string; company
           onClick={generate}
           title="Regenerate the tailored CV"
           aria-label="Regenerate the tailored CV"
-          className="text-muted hover:text-brand"
+          className="text-muted hover:text-brand-text"
         >
           <RotateCcw aria-hidden className="size-3.5" />
         </Button>
-        <FailureNote failure={state.failure} />
+        <FailureNote failure={state.failure} jobQuery={jobQuery} />
       </span>
     );
 
@@ -67,22 +84,22 @@ export function GeneratePdfButton({ n, company, pdfReady }: { n: string; company
         variant="secondary"
         size="sm"
         onClick={generate}
-        className="text-muted hover:border-brand/40 hover:text-brand"
+        className="text-muted hover:border-brand/40 hover:text-brand-text"
         title="Generate an ATS-optimized CV tailored to this role"
       >
         <FileDown aria-hidden className="size-3.5" /> Generate tailored CV (PDF)
       </Button>
       <CostBadge kind="spend" size="xs" />
-      <FailureNote failure={state.failure} />
+      <FailureNote failure={state.failure} jobQuery={jobQuery} />
     </span>
   );
 }
 
-function FailureNote({ failure }: { failure: PdfFailure }) {
+function FailureNote({ failure, jobQuery }: { failure: PdfFailure; jobQuery: string }) {
   if (!failure) return null;
   return (
     <Link
-      href={`/jobs/${failure.jobId}`}
+      href={`/jobs/${failure.jobId}${jobQuery}`}
       role="alert"
       title="Open the run log"
       className="inline-flex max-w-md items-start gap-1 rounded-sm text-xs text-bad-text hover:underline focus-ring"

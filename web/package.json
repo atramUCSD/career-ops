@@ -1,6 +1,6 @@
 {
   "name": "@career-ops/web",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "Official web experience for career-ops — local-first.",
   "scripts": {
@@ -19,15 +19,16 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "js-yaml": "^5.4.1",
-    "lucide-react": "^1.8.0",
+    "lucide-react": "^1.68.0",
     "motion": "^13.4.4",
     "next": "16.4.1",
+    "pdfjs-dist": "^6.5.438",
     "playwright-core": "1.64.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-markdown": "^10.0.0",
     "remark-gfm": "^4.0.0",
-    "tailwind-merge": "^3.5.0",
+    "tailwind-merge": "^3.7.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

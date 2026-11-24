@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import {
   Check,
-  KeyRound,
-  TerminalSquare,
   Terminal,
   Loader2,
   CircleDashed,
@@ -16,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Switch } from "@/components/ui/field";
 import { CadenceSettings } from "@/components/followups/cadence-settings";
+import { TemplatesSection } from "@/components/templates/templates-section";
 import { persistCliId, readSavedCliId } from "@/lib/saved-cli";
 import { keepIfInstalled, pickDefaultInstalled } from "@/lib/cli-pick.mjs";
 import { CONFIG_KEY as STORAGE_KEY, writeConfig } from "@/lib/config-events.mjs";
@@ -118,22 +117,6 @@ export function ConfigForm() {
           icon={Terminal}
           title="Use an AI tool you have"
           hint="Recommended"
-        />
-        <ModeCard
-          active={mode === "key"}
-          onClick={() => setMode("key")}
-          icon={KeyRound}
-          title="Paste an AI key"
-          hint="Coming soon"
-          disabled
-        />
-        <ModeCard
-          active={mode === "manual"}
-          onClick={() => setMode("manual")}
-          icon={TerminalSquare}
-          title="No setup needed"
-          hint="Coming soon"
-          disabled
         />
       </div>
 
@@ -291,6 +274,10 @@ export function ConfigForm() {
       </div>
 
       <CadenceSettings />
+
+      <TemplatesSection kind="cv" />
+
+      <TemplatesSection kind="cover" />
     </section>
   );
 }
@@ -327,7 +314,7 @@ function ModeCard({
             : "border-border bg-surface hover:bg-surface-hover",
       )}
     >
-      <Icon aria-hidden className={cn("size-4", on ? "text-brand" : "text-muted")} />
+      <Icon aria-hidden className={cn("size-4", on ? "text-brand-text" : "text-muted")} />
       <span className="text-sm font-medium text-foreground">{title}</span>
       <span className={cn("text-xs", on ? "text-muted" : "text-faint")}>{hint}</span>
     </button>

@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/card";
 import type { Application, InboxJob } from "@/lib/career-ops";
 import { normalizeTextKey } from "@/lib/core/normalize-text-key.mjs";
 import { paramsToFilters, paramsToAi, type ExploreFilters } from "@/lib/explore";
+import { CHINA_PRESET } from "@/lib/employer-preset.mjs";
+import { shouldStartScanOnLoad } from "@/lib/scan-on-load.mjs";
 import { FilterBuilder } from "./filter-builder";
 import { DiscoveringState } from "./discovering-state";
 import { AiHuntView } from "./ai-hunt-view";
@@ -32,16 +34,16 @@ const CLI_NAMES: Record<string, string> = {
 
 export function ExplorerView({
   seed,
-  inboxSnapshot,
-  appsSnapshot,
+  inboxUrls,
+  evaluated,
   rootExists,
 }: {
   seed: { filters: ExploreFilters; seededFrom: string[] };
-  inboxSnapshot: InboxJob[];
-  appsSnapshot: Application[];
+  inboxUrls: string[];
+  evaluated: { n: string; company: string; role: string }[];
   rootExists: boolean;
 }) {
-  const { filters, setFilters, initFilters, phase, running, offers, discover, loadFresh, status, error, scannerMissing, mode, setMode, aiIntent, setAiIntent, discoverAI, companiesScanned, companiesAvailable, capHit, droppedNoDate, partial } = useExplore();
+  const { filters, setFilters, initFilters, phase, running, offers, discover, loadFresh, status, employerOutcome, error, scannerMissing, mode, setMode, aiIntent, setAiIntent, discoverAI, companiesScanned, companiesAvailable, capHit, droppedNoDate, partial } = useExplore();
   const scanNote =
     companiesScanned > 0
       ? `Scanned ${companiesScanned.toLocaleString()}${companiesAvailable > companiesScanned ? ` of ${companiesAvailable.toLocaleString()}` : ""} compan${companiesScanned === 1 ? "y" : "ies"}${partial ? " · some sources were unreachable" : ""}.`
@@ -86,9 +88,8 @@ export function ExplorerView({
       void loadFresh();
     } else {
       initFilters(sp.toString() ? paramsToFilters(sp) : seed.filters);
-      // Onboarding hand-off: ?run=1 auto-fires the free scan + flags the first-run
-      // banner (the "matches found from your CV, free" reveal).
-      if (sp.get("run") === "1") {
+      // Onboarding hand-off: ?run=1 on Explore starts the scan. Pipeline never does.
+      if (shouldStartScanOnLoad(window.location.pathname, window.location.search)) {
         setFirstRun(true);
         void discover();
       }
@@ -96,27 +97,26 @@ export function ExplorerView({
     setReady(true);
   }, [seed.filters, initFilters, setMode, setAiIntent, discover, loadFresh]);
 
-  const inboxUrls = useMemo(() => new Set(inboxSnapshot.map((j) => j.url)), [inboxSnapshot]);
-  const enriched: EnrichedOffer[] = useMemo(
-    () =>
-      offers.map((o) => {
-        const inPipeline = inboxUrls.has(o.url);
-        const c = norm(o.company);
-        const t = norm(o.title);
-        const ev = appsSnapshot.find((a) => {
-          if (norm(a.company) !== c) return false;
-          const ar = norm(a.role);
-          return ar.length > 3 && (t.includes(ar) || ar.includes(t.split(" ").slice(0, 3).join(" ")));
-        });
-        return { ...o, inPipeline, evaluatedN: ev?.n };
-      }),
-    [offers, inboxUrls, appsSnapshot],
-  );
+  const enriched: EnrichedOffer[] = useMemo(() => {
+    const trackedUrls = new Set(inboxUrls);
+    return offers.map((o) => {
+      const inPipeline = trackedUrls.has(o.url);
+      const c = norm(o.company);
+      const t = norm(o.title);
+      const ev = evaluated.find((a) => {
+        if (norm(a.company) !== c) return false;
+        const ar = norm(a.role);
+        return ar.length > 3 && (t.includes(ar) || ar.includes(t.split(" ").slice(0, 3).join(" ")));
+      });
+      return { ...o, inPipeline, evaluatedN: ev?.n };
+    });
+  }, [offers, inboxUrls, evaluated]);
 
   const isAi = mode === "ai";
   const isResults = phase === "results";
-  const canDiscover = filters.ats.length > 0;
-  const scanRunning = running && !isAi;
+  const employer = filters.preset === CHINA_PRESET;
+  const canDiscover = !running && (employer ? (filters.employers?.length ?? 0) > 0 : filters.ats.length > 0);
+  const scanRunning = running && !isAi && !employer;
   // Keep one ResultsList mounted across scanning → revealing → results so
   // filter/sort/scroll and co-rise survive the 850ms reveal handoff.
   const showScanList = !isAi && offers.length > 0 && (scanRunning || isResults);
@@ -132,13 +132,14 @@ export function ExplorerView({
   return (
     <div className={scanRunning ? undefined : "mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24"}>
       {scanRunning && <h1 className="sr-only">Explore</h1>}
+      <p role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-sm text-muted empty:hidden">{!isAi && (employerOutcome?.message || (employer && running ? "Scanning selected employers…" : ""))}</p>
       {scanRunning && <DiscoveringState />}
       {!scanRunning && (
         <>
       <header className="mb-6">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2.5">
-            <Compass aria-hidden className="size-6 text-brand" />
+            <Compass aria-hidden className="size-6 text-brand-text" />
             <h1 className="font-display text-2xl tracking-tight text-landing">Explore</h1>
             <span className="eyebrow rounded-md border border-brand/30 bg-brand-soft px-2 py-0.5 text-2xs font-bold text-brand-text">New</span>
           </div>
@@ -150,7 +151,7 @@ export function ExplorerView({
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-muted">
             {isAi
               ? "Describe the role in plain language — an AI hunts the open web for it, on your own AI. Candidates are unverified until you evaluate."
-              : "Scan the public ATS network — Greenhouse, Lever, Ashby, Workday. Fresh postings matched to you, zero tokens. You only spend when you choose to evaluate one."}
+              : employer ? "Scan selected employer sites using your role and location terms, zero tokens. Open an original JD to check its details." : "Scan the public ATS network — Greenhouse, Lever, Ashby, Workday. Fresh postings matched to you, zero tokens. You only spend when you choose to evaluate one."}
           </p>
         )}
       </header>
@@ -176,7 +177,7 @@ export function ExplorerView({
               onRunScan={() => setMode("scan")}
             />
             {phase === "results" && <ResultsList offers={enriched} />}
-            {phase === "empty-loose" && (
+            {!employerOutcome && phase === "empty-loose" && (
               <EmptyState
                 tone="loose"
                 title="No public matches — yet."
@@ -190,7 +191,7 @@ export function ExplorerView({
         )
       ) : (
         <>
-          {isResults ? (
+          {isResults && !employer ? (
             <Card inset className="mb-6 p-0">
               <button
                 type="button"
@@ -198,7 +199,7 @@ export function ExplorerView({
                 onClick={() => setRefineOpen((v) => !v)}
                 className="flex w-full items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-foreground focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover max-sm:min-h-11"
               >
-                <Compass aria-hidden className="size-4 text-brand" /> Refine search
+                <Compass aria-hidden className="size-4 text-brand-text" /> Refine search
                 <ChevronDown
                   aria-hidden
                   className={cn("ml-auto size-4 text-muted motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out", refineOpen && "rotate-180")}
@@ -206,21 +207,21 @@ export function ExplorerView({
               </button>
               {refineOpen && (
                 <div className="space-y-4 border-t border-border p-4">
-                  <FilterBuilder filters={shownFilters} onChange={setFilters} seededFrom={seed.seededFrom} />
+                  <FilterBuilder filters={shownFilters} onChange={setFilters} seededFrom={seed.seededFrom} disabled={running} />
                   <DiscoverBar canDiscover={canDiscover} onDiscover={discover} label="Re-cast (free)" filters={filters} />
                 </div>
               )}
             </Card>
           ) : (
             <Card className="mb-6">
-              <FilterBuilder filters={shownFilters} onChange={setFilters} seededFrom={seed.seededFrom} />
+              <FilterBuilder filters={shownFilters} onChange={setFilters} seededFrom={seed.seededFrom} disabled={running} />
               <div className="mt-5">
                 <DiscoverBar canDiscover={canDiscover} onDiscover={discover} label="Discover (free)" filters={filters} />
               </div>
             </Card>
           )}
 
-          {isResults && firstRun && (
+          {isResults && firstRun && !employerOutcome && (
             <Card tone="good" inset className="mb-4 flex items-start gap-2.5">
               <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-brand-text" />
               <p className="text-sm leading-relaxed text-foreground">
@@ -245,7 +246,7 @@ export function ExplorerView({
 
       {!scanRunning && !isAi && (
         <>
-          {phase === "empty-current" && (
+          {!employerOutcome && phase === "empty-current" && (
             <EmptyState
               tone="good"
               title="You're all caught up."
@@ -271,7 +272,7 @@ export function ExplorerView({
               rerunLabel="Widen to 30 days · clear location"
             />
           )}
-          {phase === "degraded" && (
+          {!employerOutcome && phase === "degraded" && (
             <DegradedCard
               onRetry={() => void discover()}
               companiesScanned={companiesScanned}
@@ -281,7 +282,7 @@ export function ExplorerView({
               partial={partial}
             />
           )}
-          {phase === "failed" && <FailedCard msg={error || status} scannerMissing={scannerMissing} onRetry={() => void discover()} />}
+          {!employerOutcome && phase === "failed" && <FailedCard msg={error || status} scannerMissing={scannerMissing} onRetry={() => void discover()} />}
         </>
       )}
     </div>
@@ -289,12 +290,20 @@ export function ExplorerView({
 }
 
 function DiscoverBar({ canDiscover, onDiscover, label, filters }: { canDiscover: boolean; onDiscover: () => void; label: string; filters: ExploreFilters }) {
+  const { running } = useExplore();
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <Button size="lg" disabled={!canDiscover} onClick={onDiscover} className="font-semibold">
+      <Button
+        size="lg"
+        disabled={!canDiscover && !running}
+        aria-disabled={!canDiscover}
+        aria-describedby={filters.preset === CHINA_PRESET ? "employer-selection" : undefined}
+        onClick={() => { if (canDiscover) onDiscover(); }}
+        className="font-semibold"
+      >
         <Compass aria-hidden className="size-4" /> {label}
       </Button>
-      <ScheduleJobAction filters={filters} />
+      {filters.preset !== CHINA_PRESET && <ScheduleJobAction filters={filters} />}
       <span className="inline-flex items-center gap-1.5 text-xs text-muted">
         <span aria-hidden className="size-1.5 rounded-full bg-good" />
         Evaluating a role later costs tokens. Discovering never does.
@@ -306,7 +315,7 @@ function DiscoverBar({ canDiscover, onDiscover, label, filters }: { canDiscover:
 function EmptyState({ tone, title, body, note, onRerun, rerunLabel }: { tone: "good" | "loose"; title: string; body: string; note?: string; onRerun: () => void; rerunLabel: string }) {
   return (
     <Card className="py-12 text-center">
-      <div className={cn("mx-auto grid size-12 place-items-center rounded-full", tone === "good" ? "bg-good-soft text-brand-text" : "bg-brand-soft text-brand")}>
+      <div className={cn("mx-auto grid size-12 place-items-center rounded-full", tone === "good" ? "bg-good-soft text-brand-text" : "bg-brand-soft text-brand-text")}>
         <Sparkles aria-hidden className="size-6" />
       </div>
       <h2 className="mt-4 font-display text-lg text-foreground">{title}</h2>
@@ -389,7 +398,7 @@ function FailedCard({ msg, scannerMissing, onRetry }: { msg: string; scannerMiss
   if (scannerMissing) {
     return (
       <Card className="py-10 text-center">
-        <div className="mx-auto grid size-12 place-items-center rounded-full bg-brand-soft text-brand">
+        <div className="mx-auto grid size-12 place-items-center rounded-full bg-brand-soft text-brand-text">
           <Compass aria-hidden className="size-6" />
         </div>
         <h2 className="mt-4 font-display text-lg text-foreground">Discovery needs the full toolkit</h2>
@@ -423,7 +432,7 @@ function FailedCard({ msg, scannerMissing, onRetry }: { msg: string; scannerMiss
 function BlockedCard() {
   return (
     <Card className="py-12 text-center">
-      <div className="mx-auto grid size-12 place-items-center rounded-full bg-brand-soft text-brand">
+      <div className="mx-auto grid size-12 place-items-center rounded-full bg-brand-soft text-brand-text">
         <Sparkles aria-hidden className="size-6" />
       </div>
       <h2 className="mt-4 font-display text-lg text-foreground">AI search needs a CLI</h2>

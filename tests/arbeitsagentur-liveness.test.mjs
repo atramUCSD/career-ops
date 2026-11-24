@@ -53,7 +53,7 @@ const res = (status, body = {}) => async () => ({
 });
 
 try {
-  stub(res(200, { stellenangebotsTitel: 'Data Scientist (w/m/d)' }));
+  stub(res(200, { referenznummer: '16012-44394245-821-S', stellenangebotsTitel: 'Data Scientist (w/m/d)' }));
   eq((await checkLivenessViaApi(POSTING))?.result, 'active', '200 -> active (per-job endpoint, the 200 is itself proof)');
   // Pinned at the wire, not just at resolveAtsApi — dropping the headers
   // plumbing would make every request 403 and silently degrade the whole rung

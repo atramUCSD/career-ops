@@ -122,6 +122,15 @@ const CALL_SITES = [
     probe: 'flags-only',
   },
   {
+    source: 'web/src/app/api/setup/route.ts',
+    script: 'discover-ats.mjs',
+    // The setup wizard passes the company names it was given, then --write. A
+    // real run probes live ATS boards and writes portals.yml, so only the flag
+    // is put to the script.
+    args: ['Northwind Robotics', '--write'],
+    probe: 'flags-only',
+  },
+  {
     source: 'web/src/app/api/quiet-companies/route.ts',
     script: 'rejection-latency.mjs',
     // The route parses stdout, so the payload is the contract, not just exit 0.
@@ -177,6 +186,14 @@ const CALL_SITES = [
     // rather than the not-found fallback.
     args: ['--company', 'Northwind Robotics'],
     probe: 'run',
+  },
+  {
+    source: 'web/src/app/api/linkedin-import/route.ts',
+    script: 'linkedin-import.mjs',
+    // The route pipes the pasted alert on stdin. The probe sends none; the
+    // route only needs the JSON payload the paste box shows.
+    args: ['--json'],
+    probe: 'json-any-exit',
   },
   {
     source: 'web/src/lib/core/pipeline.ts',

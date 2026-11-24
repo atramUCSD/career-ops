@@ -1,11 +1,15 @@
 "use client";
 
 import { Loader2, Wand2, Asterisk, Paperclip, Sparkles, ArrowUpRight, ShieldCheck, RotateCcw, FileCheck2, AlertTriangle, Terminal, Check, ScanLine, PenLine, CheckCircle2, Info, ExternalLink, MousePointerClick, ArrowLeft, ClipboardCheck } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import type { ApplyIssue, DriveStep } from "@/lib/apply/issue";
 import { useApply } from "@/components/apply/apply-provider";
 import { needsLeaveConfirmation, resolveReturnPath } from "@/lib/apply/exit.mjs";
+import { markAppliedEnabled } from "@/lib/apply/mark-applied.mjs";
+import { reopenApplyOptions } from "@/lib/apply/reopen-options.mjs";
+import { checklistHrefFor } from "@/lib/apply/checklist-href.mjs";
 import { isResumeLabel } from "@/lib/apply/resume-label.mjs";
 import type { ApplyField } from "@/lib/apply/extract";
 import { cn } from "@/lib/cn";
@@ -54,32 +58,62 @@ export function ApplyView() {
             aria-label="Application form URL"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && a.open(input.trim())}
+            onKeyDown={(e) => e.key === "Enter" && a.open(input.trim(), reopenApplyOptions(input.trim(), a))}
             placeholder="Paste an application form URL (Ashby, Lever, Greenhouse…)"
             className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-faint"
           />
-          <Button onClick={() => a.open(input.trim())} className="shrink-0 rounded-full px-4">
+          <Button onClick={() => a.open(input.trim(), reopenApplyOptions(input.trim(), a))} className="shrink-0 rounded-full px-4">
             <Wand2 aria-hidden className="size-4" /> Read form
           </Button>
         </div>
         <InlineError>
-          {a.error && (
+          {a.blockedAts ? (
+            <motion.div key="blocked" {...listItem} className="mt-4 max-w-2xl">
+              <Card inset tone="warn" role="alert">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+                  <div className="min-w-0">
+                    <p className="text-sm text-warn">{a.blockedAts.message}</p>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                      {a.blockedAts.postingUrl ? (
+                        <a href={a.blockedAts.postingUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-text focus-ring hover:underline">
+                          Open the posting <ExternalLink aria-hidden className="size-3" />
+                        </a>
+                      ) : null}
+                      {a.blockedAts.checklistHref ? (
+                        <Link href={a.blockedAts.checklistHref} className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-text focus-ring hover:underline">
+                          CV path and answers
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            </motion.div>
+          ) : a.error ? (
             <motion.div key="error" {...listItem} className="mt-4 max-w-2xl">
               <Card inset tone="warn" role="alert">
                 <div className="flex items-start gap-2">
                   <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
                   <div className="min-w-0">
                     <p className="text-sm text-warn">{a.error}</p>
-                    {a.url && /^https?:\/\//.test(a.url) && (
-                      <a href={a.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-text focus-ring hover:underline">
-                        Open the form directly <ExternalLink aria-hidden className="size-3" />
-                      </a>
-                    )}
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                      {a.url && /^https?:\/\//.test(a.url) && (
+                        <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-text focus-ring hover:underline">
+                          Open the form directly <ExternalLink aria-hidden className="size-3" />
+                        </a>
+                      )}
+                      {checklistHrefFor(a.n) && (
+                        <Link href={checklistHrefFor(a.n) ?? ""} className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-text focus-ring hover:underline">
+                          CV path and answers
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </div>
               </Card>
             </motion.div>
-          )}
+          ) : null}
         </InlineError>
         {/* A session that failed still has a row and an origin behind it, so the
             way back and the way to record it must survive the failure. */}
@@ -141,13 +175,13 @@ export function ApplyView() {
             <div role="status" className="mb-4 flex items-center gap-3 rounded-xl border border-brand/30 bg-brand-soft p-4">
               <span aria-hidden className="relative grid size-8 shrink-0 place-items-center">
                 <span className="co-orb absolute inset-0 rounded-full bg-brand/40 blur-[6px]" />
-                <Sparkles className="size-4 text-brand" />
+                <Sparkles className="size-4 text-brand-text" />
               </span>
               <div className="min-w-0">
                 <div className="text-sm font-medium text-foreground">Drafting your answers…</div>
                 <RotatingStatus />
               </div>
-              <Loader2 aria-hidden className="ml-auto size-4 shrink-0 text-brand motion-safe:animate-spin" />
+              <Loader2 aria-hidden className="ml-auto size-4 shrink-0 text-brand-text motion-safe:animate-spin" />
             </div>
           )}
 
@@ -163,7 +197,7 @@ export function ApplyView() {
             <details className="frost mb-4 rounded-xl" open={false}>
               <summary className="flex cursor-pointer select-none items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-muted focus-ring max-sm:min-h-11">
                 <Terminal aria-hidden className="size-3.5" /> Pre-fill diagnostics
-                {prefilling && <Loader2 aria-hidden className="size-3 text-brand motion-safe:animate-spin" />}
+                {prefilling && <Loader2 aria-hidden className="size-3 text-brand-text motion-safe:animate-spin" />}
                 <span className="ml-auto text-muted">{a.prefillLog.length} steps</span>
               </summary>
               <div className="max-h-52 overflow-y-auto border-t border-border px-3 py-2">
@@ -298,6 +332,7 @@ function ApplyExitBar() {
   }
 
   async function markApplied() {
+    if (!markAppliedEnabled({ status: a.status, issues: a.issues }).enabled) return;
     setMarking(true);
     setError("");
     try {
@@ -341,6 +376,7 @@ function ApplyExitBar() {
     );
   }
 
+  const appliedGate = markAppliedEnabled({ status: a.status, issues: a.issues });
   return (
     <div className="relative mt-8 border-t border-border/70 pt-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -348,12 +384,12 @@ function ApplyExitBar() {
           <ArrowLeft aria-hidden className="size-4" /> Back
         </Button>
         {a.n && (
-          <Button variant="soft" onClick={markApplied} loading={marking} title={`Set tracker row #${a.n} to Applied and go back`}>
+          <Button variant="soft" onClick={markApplied} loading={marking} disabled={!appliedGate.enabled} title={appliedGate.hint}>
             {!marking && <ClipboardCheck aria-hidden className="size-4" />}
             {marking ? "Updating your tracker…" : "Mark applied"}
           </Button>
         )}
-        {a.n && <span className="text-xs text-muted">Click this once you have submitted the real form yourself.</span>}
+        {a.n && <span className="text-xs text-muted">{appliedGate.hint}</span>}
       </div>
       <InlineError>
         {error && (
@@ -376,7 +412,7 @@ function DrivePanel({ steps, filling }: { steps: DriveStep[]; filling?: boolean 
         <span aria-hidden className="relative grid size-14 place-items-center">
           <span className="co-orb absolute inset-0 rounded-full bg-brand/30 blur-lg" />
           <span className="co-ring absolute inset-0 rounded-full border-2 border-brand/30 border-t-brand" />
-          <MousePointerClick className="size-6 text-brand" />
+          <MousePointerClick className="size-6 text-brand-text" />
         </span>
         <div className="font-display text-2xl text-landing">{filling ? "AI is filling the form…" : "Reaching your form…"}</div>
         <p className="max-w-sm text-sm text-muted">{filling ? "The AI is driving the real form field-by-field on your machine — it never submits; you review and submit." : "The AI is navigating the real application on your machine to reach the form — it never submits."}</p>
@@ -463,7 +499,7 @@ function PhaseRail({ phase }: { phase: number }) {
                 className={cn(
                   "relative grid size-6 place-items-center rounded-full border transition-colors duration-150 ease-out",
                   state === "done" && "border-brand bg-brand text-brand-foreground",
-                  state === "active" && "border-brand text-brand",
+                  state === "active" && "border-brand text-brand-text",
                   state === "todo" && "border-border text-faint",
                 )}
               >
@@ -518,7 +554,7 @@ function ProcessingHero({ title, subtitle }: { title: string; subtitle: string }
       <span aria-hidden className="relative grid size-16 place-items-center">
         <span className="co-orb absolute inset-0 rounded-full bg-brand/30 blur-lg" />
         <span className="co-ring absolute inset-0 rounded-full border-2 border-brand/30 border-t-brand" />
-        <Sparkles className="size-7 text-brand" />
+        <Sparkles className="size-7 text-brand-text" />
       </span>
       <div className="font-display text-3xl text-landing">{title}</div>
       <p className="max-w-sm text-sm text-muted">{subtitle}</p>
@@ -597,7 +633,7 @@ function FieldRow({
         ) : (
           <label htmlFor={controlId} className={f.label ? undefined : "text-muted"}>{labelText}</label>
         )}
-        {f.required && <Asterisk aria-hidden className="size-3 text-brand" />}
+        {f.required && <Asterisk aria-hidden className="size-3 text-brand-text" />}
         {needs && <span id={confirmationId} className="ml-1 rounded-md bg-warn/15 px-1.5 py-0.5 text-2xs font-semibold text-warn">you confirm</span>}
       </div>
       {writing ? (

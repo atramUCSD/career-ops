@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ExternalLink, Plus, Check, Loader2, ShieldQuestion, Sparkles, Coins } from "lucide-react";
+import { ExternalLink, Plus, Check, Loader2, ShieldQuestion, Sparkles, Coins, CirclePause } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { instrumentSerif } from "@/lib/fonts";
 import { ATS_LABEL, type AtsSource, type DiscoveredOffer } from "@/lib/explore";
+import { CHINA_SOURCES, EMPLOYER_LABEL } from "@/lib/employer-preset.mjs";
+import { evaluationGateForJob } from "@/lib/job-gate.mjs";
 import { useJobs } from "@/components/jobs/job-store";
 import { useExplore } from "./explore-provider";
 
@@ -23,7 +25,7 @@ function Logo({ company }: { company: string }) {
   const [failed, setFailed] = useState(false);
   const letter = (company || "?").trim().charAt(0).toUpperCase();
   if (failed || !company.trim()) {
-    return <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-sm font-semibold text-brand">{letter}</div>;
+    return <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-sm font-semibold text-brand-text">{letter}</div>;
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
@@ -52,12 +54,15 @@ export function DiscoveryCard({ offer, inPipeline, evaluatedN }: { offer: Discov
   );
   const working = job?.status === "running";
   const doneEval = job?.status === "done" && job.kind === "evaluate";
+  const gate = evaluationGateForJob(job);
   const statusLabel = WORKER_LABEL[job?.kind ?? ""] ?? "Working…";
 
-  const isAdded = added.has(offer.url) || inPipeline || working || doneEval;
+  // Worker state is not evidence that the separate Inbox write succeeded.
+  const isAdded = added.has(offer.url) || inPipeline;
   const isAdding = adding.has(offer.url);
   const unverified = offer.verification === "unconfirmed";
   const fresh = freshness(offer.postedAt) || offer.postedHint || "";
+  const employer = CHINA_SOURCES.includes(offer.source);
 
   const evaluate = () => {
     addToPipeline([offer]); // evaluating implies it's in the pipeline — record it
@@ -67,12 +72,18 @@ export function DiscoveryCard({ offer, inPipeline, evaluatedN }: { offer: Discov
   return (
     <Card as="article" inset className="co-rise group flex min-w-0 flex-col gap-2.5 transition-colors duration-150 ease-out hover:border-brand/40">
       <div className="flex items-start gap-3">
-        <Logo company={offer.company} />
+        {employer ? (
+          <div aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-sm font-semibold text-brand-text">
+            {offer.company.charAt(0)}
+          </div>
+        ) : (
+          <Logo company={offer.company} />
+        )}
         <a href={offer.url} target="_blank" rel="noopener noreferrer" className="block min-w-0 flex-1 rounded-md focus-ring max-sm:min-h-11">
-          <h3 className={`${instrumentSerif.className} truncate text-lg leading-tight text-foreground transition-colors group-hover:text-brand`}>{offer.title}</h3>
+          <h3 className={`${instrumentSerif.className} truncate text-lg leading-tight text-foreground transition-colors group-hover:text-brand-text`}>{offer.title}</h3>
           <p className="mt-0.5 truncate text-sm text-muted">
             {offer.company}
-            {offer.location && <span className="text-faint"> · {offer.location}</span>}
+            {(offer.location || employer) && <span className="text-faint"> · {offer.location || "Location unknown"}</span>}
           </p>
         </a>
         <a
@@ -88,8 +99,8 @@ export function DiscoveryCard({ offer, inPipeline, evaluatedN }: { offer: Discov
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-2xs">
-        <span className="rounded-md border border-border px-1.5 py-0.5 font-medium text-muted">{ATS_LABEL[offer.ats as AtsSource] ?? offer.ats}</span>
-        {fresh && <span className="text-faint">{fresh}</span>}
+        <span className="rounded-md border border-border px-1.5 py-0.5 font-medium text-muted">{ATS_LABEL[offer.ats as AtsSource] ?? EMPLOYER_LABEL[offer.ats as keyof typeof EMPLOYER_LABEL] ?? offer.ats}</span>
+        {(fresh || employer) && <span className="text-faint">{fresh || "Posting date unknown"}</span>}
         {unverified && (
           <span
             className="inline-flex items-center gap-1 rounded-md border border-warn/30 bg-warn-soft px-1.5 py-0.5 font-medium text-warn"
@@ -133,11 +144,15 @@ export function DiscoveryCard({ offer, inPipeline, evaluatedN }: { offer: Discov
           >
             <Check aria-hidden className="size-3.5" /> Evaluated · view report
           </a>
+        ) : gate && job ? (
+          <a href={`/jobs/${job.id}`} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-2 text-xs font-medium text-warn max-sm:min-h-11">
+            <CirclePause className="size-3.5" /> Needs review · view reason
+          </a>
         ) : working ? (
           <div role="status" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-brand/30 bg-brand-soft/60 px-3 text-xs font-medium text-brand-text">
             <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
             {statusLabel}
-            <span className="text-brand-text">· in pipeline</span>
+            {isAdded && <span className="text-brand-text">· in pipeline</span>}
           </div>
         ) : (
           <div className="flex items-center gap-2">
