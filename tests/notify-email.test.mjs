@@ -5,7 +5,7 @@
 import { pass, fail } from './helpers.mjs';
 import {
   diffRows, subjectFor, encodeMime, toBase64Url, composeBody, composeRun, DEFAULTS,
-  BAND_COLOR, loadConfig,
+  BAND_COLOR, loadConfig, weekStartOf, weekTop,
 } from '../notify-email.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -248,3 +248,45 @@ const counted = composeBody({
 BANDS.filter(b => b.id !== 'blocked').every(b => counted.includes(b.id))
   ? pass('the snapshot line counts the bands the scorer actually emits')
   : fail('the snapshot line names bands that no longer exist');
+
+// ── best of this week ────────────────────────────────────────────────────────
+// Local Monday, not UTC: the 19:00 Pacific Sunday run is Monday in UTC and
+// must still report the week that is ending.
+weekStartOf(new Date(2026, 10, 22, 19, 0)) === '2026-11-16'
+  && weekStartOf(new Date(2026, 10, 16, 8, 0)) === '2026-11-16'
+  && weekStartOf(new Date(2026, 10, 23, 7, 0)) === '2026-11-23'
+  ? pass('the week starts on the local Monday and rolls over on the next one')
+  : fail('weekStartOf picked the wrong Monday');
+
+const seen = new Map([
+  ['https://x.test/new-hi', { seen: '2026-11-18' }],
+  ['https://x.test/new-lo', { seen: '2026-11-17' }],
+  ['https://x.test/new-mid', { seen: '2026-11-16T09:00:00' }],
+  ['https://x.test/old', { seen: '2026-11-15' }],
+]);
+const top = weekTop([
+  row({ u: 'https://x.test/new-lo', cb: 30 }),
+  row({ u: 'https://x.test/old', cb: 95 }),
+  row({ u: 'https://x.test/new-mid', cb: 60 }),
+  row({ u: 'https://x.test/unknown', cb: 99 }),
+  row({ u: 'https://x.test/new-hi', cb: 88 }),
+], seen, '2026-11-16', 42);
+top.map(r => r.u).join() === 'https://x.test/new-hi,https://x.test/new-mid'
+  ? pass('the weekly table keeps this week\'s rows at or above min_match, highest first')
+  : fail(`weekTop returned ${top.map(r => r.u).join()}`);
+
+const weekly = composeBody({
+  fresh: [], upgraded: [], cfg: { ...DEFAULTS },
+  model: { rows: [], expired: { count: 0 } }, date: '2026-11-19',
+  week: [row()], weekStart: '2026-11-16',
+});
+const noWeekly = composeBody({
+  fresh: [], upgraded: [], cfg: { ...DEFAULTS },
+  model: { rows: [], expired: { count: 0 } }, date: '2026-11-19',
+});
+weekly.includes('Best of this week (since 2026-11-16)') && !noWeekly.includes('Best of this week')
+  ? pass('the body carries the weekly table only when the week has rows')
+  : fail('the weekly table rendered wrongly');
+weekly.indexOf('No new postings this run.') < weekly.indexOf('Best of this week')
+  ? pass('a quiet run says so before the weekly table')
+  : fail('the weekly table came before the quiet-run line');

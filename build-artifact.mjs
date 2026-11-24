@@ -539,7 +539,10 @@ export function buildModel({ root = ROOT, now = new Date(), profileRoot = null, 
 
   // Analytics panels — every loader degrades to null/empty on a missing file.
   const companyData = loadCompanyData(root, new Set(rows.map(r => r.c)), statusLog, now);
-  return {
+  // firstSeen is non-enumerable so it stays out of the artifact's JSON: the
+  // alert email needs first_seen per URL, and re-reading scan-history.tsv
+  // (tens of MB) a second time per run would double the build cost.
+  return Object.defineProperty({
     generated: now.toISOString().slice(0, 10),
     // The date says which day the data is from; this says which hydration the
     // reader is being served. `hydrationState` needs the time, not the day.
@@ -602,7 +605,7 @@ export function buildModel({ root = ROOT, now = new Date(), profileRoot = null, 
     salary: loadSalary(root, apps.list, profile),
     upskill: loadUpskill(root),
     patterns: loadPatterns(root),
-  };
+  }, 'firstSeen', { value: history.byUrl, enumerable: false });
 }
 
 function keywordCount(kw, rows) {
