@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { Send, X, Loader2, Settings, RotateCcw, ArrowUpRight, Sparkles, Maximize2, Minimize2 } from "lucide-react";
 import { CoMark } from "@/components/co-mark";
 import { useJobs, type Job } from "@/components/jobs/job-store";
@@ -38,6 +36,9 @@ type Part =
   | StatusConfirmationPart;
 type Msg = { role: "user" | "assistant"; parts: Part[] };
 type RequestFeedback = { id: number; phase: "working" | "ready" | "error"; announce: boolean };
+
+const loadMarkdown = () => import("@/components/assistant-markdown");
+const AssistantMarkdown = lazy(loadMarkdown);
 
 const CHAT_KEY = "career-ops:chat";
 const SIZE_KEY = "career-ops:assistant-size";
@@ -155,6 +156,9 @@ export function AssistantConsole() {
   messagesRef.current = messages;
   const savedSnapshot = useRef("");
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  // Identifies this page's saves, so the server can tell its own lost save from another tab's.
+  const writerId = useRef("");
+  const saveSeq = useRef(0);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [requestFeedback, setRequestFeedback] = useState<RequestFeedback | null>(null);
@@ -347,7 +351,7 @@ export function AssistantConsole() {
       try {
         const chat = await chatRequest("/api/assistant/chats", {
           method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...current, ...(title ? { title } : {}), messages: snapshot }),
+          body: JSON.stringify({ ...current, writer: writerId.current ||= crypto.randomUUID(), seq: ++saveSeq.current, ...(title ? { title } : {}), messages: snapshot }),
         });
         current.revision = chat.revision;
         current.title = chat.title;
@@ -851,7 +855,9 @@ export function AssistantConsole() {
           ref={openerRef}
           variant="secondary"
           onClick={(e) => openAssistant(e.currentTarget)}
-          className="fixed bottom-5 right-5 z-50 h-auto gap-2 bg-surface/90 py-1.5 pl-1.5 pr-4 shadow-raised backdrop-blur"
+          onPointerEnter={loadMarkdown}
+          onFocus={loadMarkdown}
+          className="fixed bottom-5 right-5 z-50 h-auto gap-2 bg-surface/90 py-1.5 pl-1.5 pr-4 shadow-raised backdrop-blur md-tall:bottom-24 md-tall:left-3 md-tall:right-auto md-tall:max-w-[13.5rem]"
           aria-label="Open assistant"
         >
           <CoMark size={26} />
@@ -1051,7 +1057,9 @@ function PartView({
     if (!part.text.trim()) return null;
     return (
       <div className="report-prose text-sm! leading-relaxed! [&_p]:my-1! [&_li]:my-0.5! [&>:first-child]:mt-0! [&>:last-child]:mb-0!">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{part.text}</ReactMarkdown>
+        <Suspense fallback={part.text}>
+          <AssistantMarkdown text={part.text} />
+        </Suspense>
       </div>
     );
   }

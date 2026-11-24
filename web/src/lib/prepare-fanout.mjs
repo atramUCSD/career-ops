@@ -421,6 +421,10 @@ export async function runPrepareBatch(deps) {
   const { root, execPath, binPath, today, urls, emit, signal, spawnFn, spawnWorker, atomicWrite, inbox, rootScript, currentStatus } = deps;
   const baseEnv = deps.env ?? process.env;
   const userRoot = deps.userRoot ?? root;
+  // Scripts run from the code checkout and find the data root themselves (path-resolver).
+  const codeRoot = path.dirname(rootScript("merge-tracker"));
+  // The tailor agent edits the user's files, so it keeps the data root, as the assistant does.
+  const agentCwd = root;
   const stateFile = prepareStateFile(userRoot);
   const now = () => new Date().toISOString();
   let prepared = 0;
@@ -445,7 +449,7 @@ export async function runPrepareBatch(deps) {
   const toBackfill = items.filter((i) => i.needsBackfill && !i.error);
   if (toBackfill.length > 0) {
     emit({ type: "status", label: `Reserving ${toBackfill.length} report number${toBackfill.length > 1 ? "s" : ""}…` });
-    const res = await runNodeScript({ spawnFn, execPath, args: [rootScript("reserve-report-num"), "--count", String(toBackfill.length)], cwd: root, env: baseEnv });
+    const res = await runNodeScript({ spawnFn, execPath, args: [rootScript("reserve-report-num"), "--count", String(toBackfill.length)], cwd: codeRoot, env: baseEnv });
     const nums = res.code === 0 ? parseReservedRange(res.stdout) : null;
     if (!nums || nums.length !== toBackfill.length) {
       for (const item of toBackfill) failItem(item, "Could not reserve a report number for this application.");
@@ -458,10 +462,10 @@ export async function runPrepareBatch(deps) {
         const { line, fileName } = backfillTsvRow({ num: item.reportNum, date: today, company: item.company, role: item.role, url: item.url });
         atomicWrite(path.join(dir, fileName), line);
       }
-      const merge = await runNodeScript({ spawnFn, execPath, args: [rootScript("merge-tracker")], cwd: root, env: baseEnv });
+      const merge = await runNodeScript({ spawnFn, execPath, args: [rootScript("merge-tracker")], cwd: codeRoot, env: baseEnv });
       if (merge.code !== 0) {
         const range = nums.length === 1 ? String(nums[0]) : `${nums[0]}-${nums[nums.length - 1]}`;
-        await runNodeScript({ spawnFn, execPath, args: [rootScript("reserve-report-num"), "--release", range], cwd: root, env: baseEnv });
+        await runNodeScript({ spawnFn, execPath, args: [rootScript("reserve-report-num"), "--release", range], cwd: codeRoot, env: baseEnv });
         for (const item of toBackfill) { item.reportNum = null; failItem(item, "Backfilling the tracker row failed (merge-tracker error)."); }
       }
     }
@@ -510,7 +514,7 @@ export async function runPrepareBatch(deps) {
       htmlRel: path.relative(root, htmlPath).split(path.sep).join("/"),
       answersRel: path.relative(root, answersPath).split(path.sep).join("/"),
     });
-    const run = await runTailorWorker({ spawnWorker, binPath, prompt, cwd: root, env: baseEnv, killMs, signal, emit });
+    const run = await runTailorWorker({ spawnWorker, binPath, prompt, cwd: agentCwd, env: baseEnv, killMs, signal, emit });
     tokens += run.tokens;
     if (typeof run.costUsd === "number") costUsd = (costUsd ?? 0) + run.costUsd;
     if (signal.aborted) break;
@@ -523,7 +527,7 @@ export async function runPrepareBatch(deps) {
     // queue diffs against this exact HTML — hold it and restore it after.
     let htmlContent = null;
     try { htmlContent = fs.readFileSync(htmlPath, "utf8"); } catch { /* gate above saw it; race is theoretical */ }
-    const render = await renderAndMarkPdf({ spawnFn, execPath, root, env: deps.env, pdfPaths: paths.paths, format: "letter", reportNum: n3 });
+    const render = await renderAndMarkPdf({ spawnFn, execPath, coreRoot: codeRoot, dataRoot: deps.userRoot, env: deps.env, pdfPaths: paths.paths, format: "letter", reportNum: n3 });
     if (render.kind === "render-failed") { failItem(item, render.error.slice(0, 200)); continue; }
     for (const w of render.warnings) emit({ type: "text", text: `⚠️ ${w}\n` });
     if (htmlContent !== null) atomicWrite(htmlPath, htmlContent);
@@ -532,7 +536,7 @@ export async function runPrepareBatch(deps) {
     // Non-fatal: the CV + PDF are the deliverable; a missing answers file or a
     // backfilled item (no report file to upsert into) only loses the draft.
     if (item.reportFile && fs.existsSync(answersPath)) {
-      const ans = await runNodeScript({ spawnFn, execPath, args: [rootScript("application-answers"), "--report", item.reportFile, "--input", answersPath, "--state", "filled", "--date", today], cwd: root, env: baseEnv });
+      const ans = await runNodeScript({ spawnFn, execPath, args: [rootScript("application-answers"), "--report", item.reportFile, "--input", answersPath, "--state", "filled", "--date", today], cwd: codeRoot, env: baseEnv });
       if (ans.code !== 0) emit({ type: "text", text: `⚠️ Drafted answers weren't saved into report #${n3}.\n` });
     }
 
@@ -547,7 +551,7 @@ export async function runPrepareBatch(deps) {
     const stamp = await runNodeScript({
       spawnFn, execPath,
       args: [rootScript("set-status"), "--report", n3, stampStatus, "--note", PREPARED_NOTE, "--source", "web", "--json"],
-      cwd: root, env: { ...baseEnv, ...boundedLockWaitEnv(baseEnv) },
+      cwd: codeRoot, env: { ...baseEnv, ...boundedLockWaitEnv(baseEnv) },
     });
     if (stamp.code !== 0 || stamp.timedOut) {
       const parsed = parseCliJson(stamp.stdout);

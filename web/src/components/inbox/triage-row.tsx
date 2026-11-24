@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion } from "motion/react";
-import { Bookmark, BookmarkCheck, Loader2, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, Loader2, X, CirclePause } from "lucide-react";
 import type { InboxJob } from "@/lib/career-ops";
 import type { AtsSource } from "@/lib/explore";
 import { ATS_LABEL } from "@/lib/explore";
@@ -14,7 +14,7 @@ import { CompanyLogo } from "@/components/company-logo";
 import { cn } from "@/lib/cn";
 import { inboxScoreTarget } from "@/lib/inbox-score-target.mjs";
 
-export type RowScore = { score: number | null; tone: "good" | "warn" | "bad" | "muted"; jobId: string; running: boolean; reportN?: number | null };
+export type RowScore = { score: number | null; tone: "good" | "warn" | "bad" | "muted"; jobId: string; running: boolean; reportN?: number | null; needsReview?: boolean };
 
 function agoLabel(age: number | null): string | null {
   if (age == null) return null;
@@ -31,9 +31,12 @@ function agoLabel(age: number | null): string | null {
 // `ref` reaches the motion.li so AnimatePresence popLayout can measure an exiting row.
 export function TriageRow({
   ref,
+  index,
+  cursor,
   job,
   source,
   age,
+  reason,
   scored,
   selected,
   shortlisted,
@@ -42,9 +45,12 @@ export function TriageRow({
   onSkip,
 }: {
   ref?: React.Ref<HTMLLIElement>;
+  index: number;
+  cursor: boolean;
   job: InboxJob;
   source: AtsSource | null;
   age: number | null;
+  reason?: string;
   scored?: RowScore;
   selected: boolean;
   shortlisted: boolean;
@@ -69,9 +75,11 @@ export function TriageRow({
       {...listItem}
       // motion owns inline opacity, so the evaluated dim rides the animate target.
       animate={{ ...listItem.animate, opacity: evaluated ? 0.95 : 1 }}
+      data-triage-index={index}
       className={cn(
         "flex items-center gap-2.5 px-3 py-2.5 transition-colors duration-150 ease-out sm:gap-3 sm:px-4",
         selected ? "bg-brand-soft/50" : "hover:bg-surface-hover",
+        cursor && "ring-2 ring-inset ring-brand",
       )}
     >
       {/* multi-select — power-user batch to shortlist */}
@@ -90,7 +98,7 @@ export function TriageRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm max-sm:flex max-sm:flex-col">
           {postingHref ? (
-            <a href={postingHref} target="_blank" rel="noreferrer" className="rounded-sm hover:text-brand focus-ring max-sm:flex max-sm:flex-col">
+            <a href={postingHref} target="_blank" rel="noreferrer" className="rounded-sm hover:text-brand-text focus-ring max-sm:flex max-sm:flex-col">
               {title}
             </a>
           ) : (
@@ -101,13 +109,29 @@ export function TriageRow({
           {job.location && <span className="truncate">{job.location}</span>}
           {source && <span className="rounded-md bg-surface-muted px-1 py-px font-medium text-muted">{ATS_LABEL[source]}</span>}
           {ago && <span>{ago}</span>}
-          {/* 🔴 CRUDA: honest "not scored" — no fabricated match%. */}
+          {reason ? <span className="text-muted">{reason}</span> : null}
           {!evaluated && <span className="italic text-muted">not scored</span>}
         </p>
       </div>
 
       {/* EVALUADA state (right-aligned, visually distinct from raw rows) */}
-      {evaluated && target.href ? (
+      {scored?.needsReview ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <Link href={`/jobs/${scored.jobId}`} className="flex items-center gap-1.5 rounded-md text-xs text-warn focus-ring max-sm:min-h-11">
+            <CirclePause aria-hidden className="size-3.5" /> Needs review
+          </Link>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={onSkip}
+            title="Skip — hide from the inbox"
+            aria-label={`Skip ${job.company} ${job.role}`}
+            className="text-faint"
+          >
+            <X aria-hidden className="size-4" />
+          </Button>
+        </div>
+      ) : evaluated && target.href ? (
         <Link
           href={target.href}
           aria-label={
@@ -121,13 +145,13 @@ export function TriageRow({
         >
           {scored!.running ? (
             <>
-              <Loader2 aria-hidden className="size-3.5 text-brand motion-safe:animate-spin" />
-              <span className="text-brand max-sm:hidden">Scoring…</span>
+              <Loader2 aria-hidden className="size-3.5 text-brand-text motion-safe:animate-spin" />
+              <span className="text-brand-text max-sm:hidden">Scoring…</span>
             </>
           ) : target.showScore ? (
             <Badge tone={scored!.tone}>{scored!.score}/5</Badge>
           ) : (
-            <span className="text-brand">Report</span>
+            <span className="text-brand-text">Report</span>
           )}
         </Link>
       ) : (
@@ -141,7 +165,7 @@ export function TriageRow({
             aria-pressed={shortlisted}
             className={cn(
               "gap-1 max-sm:min-w-11",
-              shortlisted ? "text-brand hover:bg-transparent hover:text-brand" : "text-muted hover:text-brand",
+              shortlisted ? "text-brand-text hover:bg-transparent hover:text-brand-text" : "text-muted hover:text-brand-text",
             )}
           >
             {shortlisted ? <BookmarkCheck aria-hidden className="size-4" /> : <Bookmark aria-hidden className="size-4" />}

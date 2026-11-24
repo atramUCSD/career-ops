@@ -2,13 +2,15 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FileText, Loader2, Mail, RotateCcw, TriangleAlert } from "lucide-react";
 import { useJobs } from "@/components/jobs/job-store";
 import { CostBadge } from "@/components/cost/cost-badge";
-import { pdfButtonState } from "@/lib/pdf-button-state.mjs";
+import { coverDraftButtonState } from "@/lib/pdf-button-state.mjs";
 import { COVER_TONES } from "@/lib/cover-tones.mjs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select, Textarea } from "@/components/ui/field";
+import { pipelineQuery } from "@/lib/pipeline-navigation.mjs";
 
 // Fires the real career-ops `cover` mode (worker kind "cover") for THIS
 // application. cover.md will not draft until the candidate answers its four
@@ -22,25 +24,15 @@ const QUESTIONS = [
 
 export function CoverDraftButton({ n, company }: { n: string; company: string }) {
   const { jobs, startJob } = useJobs();
+  const listQuery = pipelineQuery(useSearchParams().toString());
+  const jobQuery = listQuery ? `?${listQuery}` : "";
   const [open, setOpen] = useState(false);
   const [savedBrief, setSavedBrief] = useState<Record<string, string> | null>(null);
   const job = useMemo(
     () => jobs.filter((j) => j.kind === "cover" && j.input === n).sort((a, b) => b.startedAt - a.startedAt)[0],
     [jobs, n],
   );
-  // A cover run can finish with VERDICT 1/5 and no letter. Only treat a real
-  // draft as ready; weak verdicts surface as a retry failure beside the form.
-  const base = pdfButtonState(job, false);
-  const weakDraft = job?.status === "done" && job.result?.score != null && job.result.score < 2;
-  const state = weakDraft
-    ? {
-        kind: "idle" as const,
-        failure: {
-          jobId: job.id,
-          reason: job.result?.summary || "The cover run finished without a usable draft.",
-        },
-      }
-    : base;
+  const state = coverDraftButtonState(job);
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -53,7 +45,7 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
 
   if (state.kind === "running")
     return (
-      <Link href={`/jobs/${state.jobId}`} className={buttonVariants({ variant: "soft", size: "sm" })}>
+      <Link href={`/jobs/${state.jobId}${jobQuery}`} className={buttonVariants({ variant: "soft", size: "sm" })}>
         <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" /> Drafting cover letter…
       </Link>
     );
@@ -63,7 +55,7 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
       {state.kind === "ready" && job ? (
         <span className="inline-flex items-center gap-1">
           <Link
-            href={`/jobs/${job.id}`}
+            href={`/jobs/${job.id}${jobQuery}`}
             className={buttonVariants({ variant: "soft", size: "sm" })}
           >
             <FileText aria-hidden className="size-3.5" /> View cover letter draft
@@ -75,7 +67,7 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
             title="Draft the cover letter again"
             aria-label="Draft the cover letter again"
             aria-expanded={open}
-            className="text-muted hover:text-brand"
+            className="text-muted hover:text-brand-text"
           >
             <RotateCcw aria-hidden className="size-3.5" />
           </Button>
@@ -86,7 +78,7 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
           size="sm"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="text-muted hover:border-brand/40 hover:text-brand"
+          className="text-muted hover:border-brand/40 hover:text-brand-text"
           title="Draft a cover letter for this role with your AI CLI"
         >
           <Mail aria-hidden className="size-3.5" /> Draft cover letter
@@ -94,7 +86,7 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
       )}
       {state.failure && (
         <Link
-          href={`/jobs/${state.failure.jobId}`}
+          href={`/jobs/${state.failure.jobId}${jobQuery}`}
           role="alert"
           title="Open the run log"
           className="inline-flex max-w-md items-start gap-1 rounded-sm text-xs text-bad-text hover:underline focus-ring"

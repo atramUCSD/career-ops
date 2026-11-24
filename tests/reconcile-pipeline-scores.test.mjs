@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeSpawn } from './helpers/describe-spawn.mjs';
+import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 import { acquirePipelineLock } from '../pipeline-lock.mjs';
 
 const SCRIPT = join(dirname(dirname(fileURLToPath(import.meta.url))), 'reconcile-pipeline.mjs');
@@ -165,7 +165,7 @@ test('a live run waits for the pipeline lock and writes nothing while another wr
       timeout: 15_000,
     });
     assert.ifError(blocked.error);
-    assert.notEqual(blocked.status, 0, 'a run that never got the lock must not report success');
+    assert.ok(exitedNonZero(blocked), describeSpawn(blocked, 'a run that never got the lock must not report success'));
     assert.match(blocked.stderr, /pipeline lock timeout/);
     assert.equal(readFileSync(f.pipeline, 'utf8'), f.original);
     assert.equal(existsSync(`${f.pipeline}.pre-reconcile.bak`), false);

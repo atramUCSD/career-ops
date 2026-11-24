@@ -4,15 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, X, Settings } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { SETUP_BANNER_KEY, bannerStaysDismissed, setupBannerDismissKey } from "@/lib/home/setup-banner.mjs";
+import { readSavedCliId, resolveCliId } from "@/lib/saved-cli";
 
 type Doctor = { available: boolean; onboardingNeeded: boolean; missing: string[]; warnings: string[] };
 
 export function hasCli(): boolean {
-  try {
-    return !!JSON.parse(localStorage.getItem("career-ops:config") || "{}").cliId;
-  } catch {
-    return false;
-  }
+  return !!readSavedCliId();
 }
 
 const LABELS: Record<string, string> = {
@@ -28,14 +26,42 @@ const LABELS: Record<string, string> = {
 export function OnboardingBanner() {
   const [d, setD] = useState<Doctor | null>(null);
   const [dismissed, setDismissed] = useState(false);
-  const [cli, setCli] = useState(true); // assume until read (avoid CTA flash)
+  // null while resolveCliId() is in flight: the CTA shows, disabled, so it
+  // neither flashes nor opens an assistant that has no CLI to send with.
+  const [cli, setCli] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setCli(hasCli());
-    fetch("/api/doctor")
-      .then((r) => r.json())
-      .then(setD)
-      .catch(() => {});
+    // Whether the assistant has a CLI it can run, by the same check a Run makes:
+    // a saved id counts only while it is installed (#4012). Reading the saved
+    // id alone kept "Set me up with the assistant" on screen for a stale id, so
+    // the kickoff hit the "choose one in Config" error instead of this banner
+    // sending the user to Config.
+    let live = true;
+    // The assistant sends with the saved id, so a pick that could not be
+    // saved (blocked storage) does not count either.
+    resolveCliId().then((id) => { if (live) setCli(!!id && readSavedCliId() === id); });
+    // Re-read after setup changes. router.refresh() keeps this component's
+    // state, so a dismissal for the old missing set would otherwise stick.
+    const refresh = () => {
+      fetch("/api/doctor")
+        .then((r) => r.json())
+        .then((doctor: Doctor) => {
+          setD(doctor);
+          try {
+            setDismissed(bannerStaysDismissed(localStorage.getItem(SETUP_BANNER_KEY), doctor.missing));
+          } catch {
+            // A blocked storage read just shows the banner again.
+            setDismissed(false);
+          }
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener("co-onboarding-changed", refresh);
+    return () => {
+      live = false;
+      window.removeEventListener("co-onboarding-changed", refresh);
+    };
   }, []);
 
   if (dismissed || !d || !d.onboardingNeeded) return null;
@@ -48,7 +74,14 @@ export function OnboardingBanner() {
       <Button
         variant="ghost"
         size="icon-sm"
-        onClick={() => setDismissed(true)}
+        onClick={() => {
+          try {
+            localStorage.setItem(SETUP_BANNER_KEY, setupBannerDismissKey(d.missing));
+          } catch {
+            // Dismiss still hides the banner for this visit.
+          }
+          setDismissed(true);
+        }}
         className="absolute top-2 right-2 text-muted"
         aria-label="Dismiss"
       >
@@ -60,8 +93,9 @@ export function OnboardingBanner() {
         <span className="text-foreground">No YAML to edit</span> — answer in plain language and the assistant writes it
         for you.
       </p>
-      {cli ? (
+      {cli !== false ? (
         <Button
+          disabled={cli === null}
           onClick={() => window.dispatchEvent(new CustomEvent("co-assistant", { detail: { message: kickoff } }))}
           className="mt-4"
         >

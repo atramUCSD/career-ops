@@ -11,6 +11,7 @@ import { CompanyLogo } from "@/components/company-logo";
 import { CostBadge } from "@/components/cost/cost-badge";
 import { cn } from "@/lib/cn";
 import { formatRunCostEstimate } from "@/lib/run-cost-estimate.mjs";
+import { EvaluationOptions } from "@/components/evaluation-options";
 
 export type ShortItem = { url: string; company: string; role: string };
 
@@ -62,6 +63,8 @@ function batchLine(batch: PrepBatch): string {
 // answers) behind the per-application review gate — nothing here submits, ever.
 export function ShortlistTray({
   items,
+  sections,
+  onSectionsChange,
   estimate,
   prepEstimate,
   batch,
@@ -73,6 +76,8 @@ export function ShortlistTray({
   onPrepare,
 }: {
   items: ShortItem[];
+  sections: string[];
+  onSectionsChange: (next: string[]) => void;
   estimate: { tokens?: number; usd?: number };
   prepEstimate: { tokens?: number; usd?: number };
   batch: PrepBatch;
@@ -88,7 +93,7 @@ export function ShortlistTray({
   if (items.length === 0) return null;
 
   const n = items.length;
-  const costText = formatRunCostEstimate(estimate);
+  const costText = formatRunCostEstimate(estimate, "No estimate for this selection yet");
   const prepCostText = formatRunCostEstimate(prepEstimate);
 
   return (
@@ -96,6 +101,11 @@ export function ShortlistTray({
       {/* mirrors the page container so the tray lines up with the left-aligned list above it */}
       <div className="mx-auto max-w-6xl sm:px-6">
         <div className="max-w-3xl border-t border-border bg-surface shadow-raised sm:rounded-2xl sm:border">
+          {confirming === "score" && (
+            <div className="max-h-[55vh] overflow-y-auto border-b border-border px-3 py-3 sm:px-4">
+              <EvaluationOptions sections={sections} onChange={onSectionsChange} />
+            </div>
+          )}
           {/* expandable saved-items list; relative so popLayout can pin a removed row */}
           {open && (
             <ul id="shortlist-items" className="relative max-h-64 divide-y divide-border overflow-y-auto px-3 py-1">
@@ -276,7 +286,7 @@ function ConfirmPrepare({
   return (
     <div className="flex items-center gap-2">
       <span className="hidden items-center gap-1 text-2xs text-muted sm:inline-flex">
-        <Coins aria-hidden className="size-3.5 text-brand" /> {batchText} · {costText}
+        <Coins aria-hidden className="size-3.5 text-brand-text" /> {batchText} · {costText}
       </span>
       <Button onClick={onConfirm}>Prepare {n} now</Button>
       <Button variant="ghost" size="sm" onClick={onCancel} className="text-faint">

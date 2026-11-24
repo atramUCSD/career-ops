@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
+import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { careerOpsRoot, coreModule, rootScript, spawnEnv, userRoot, type NotifyModule } from "@/lib/career-ops";
 import { alertsPatch } from "@/lib/alerts-config.mjs";
 import { atomicWriteWithBackup } from "@/lib/core/safe-write";
@@ -42,7 +43,7 @@ async function runAction(action: unknown): Promise<Response> {
     execFile(
       process.execPath,
       [rootScript("notify-email"), flag, "--root", userRoot()],
-      { cwd: careerOpsRoot(), env, timeout: 60_000, windowsHide: true },
+      { cwd: resolveCodeRoot(process.cwd(), process.env), env, timeout: 60_000, windowsHide: true },
       (error, stdout, stderr) => {
         if (!error) return resolve(Response.json({ ok: true, message: lastLine(stdout) }));
         const message = error.killed ? "Timed out after 60 seconds." : lastLine(stderr) || lastLine(stdout) || error.message;

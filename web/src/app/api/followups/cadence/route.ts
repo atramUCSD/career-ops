@@ -1,11 +1,14 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import * as yaml from "js-yaml";
-import { careerOpsRoot, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { codeFile, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { atomicWriteWithBackup } from "@/lib/core/safe-write";
 import { withFileLock } from "@/lib/core/file-lock";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
+import { isMapping } from "@/lib/portals-config.mjs";
+import { firstProfileText } from "@/lib/profile-yaml-edit.mjs";
 import { PROFILE_CADENCE_KEYS, type ProfileCadenceKey } from "@/lib/followups";
 import { configErrorResponse, loadYamlDoc, setIn, toYaml } from "@/lib/yaml-doc.mjs";
 import { readJsonObject } from "@/lib/json-body";
@@ -23,6 +26,17 @@ export const dynamic = "force-dynamic";
 function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
+
+/** Short id of the profile bytes the form loaded. A later save sends it back
+ *  so a second tab cannot write a stale snapshot over a save that already landed. */
+function textRevision(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+/** Revision for "config/profile.yml does not exist yet". Two tabs that both
+ *  load before the first save get this value, so the second save is refused
+ *  once the first one creates the file. A hash is hex, so it never equals this. */
+const ABSENT_REVISION = "absent";
 
 /**
  * PURE defaults, read from the core rather than copied (#2369).
@@ -47,7 +61,7 @@ async function readCoreDefaults(): Promise<Partial<Record<ProfileCadenceKey, num
   const stdout = await new Promise<string>((resolve) => {
     // process.execPath + windowsHide: see api/doctor/route.ts — a stale inherited
     // console kills every child with 0xC0000142 on Windows; never inherit one.
-    execFile(process.execPath, [script, "--json"], { cwd: careerOpsRoot(), env, timeout: 12_000, windowsHide: true }, (_e, out) =>
+    execFile(process.execPath, [script, "--json"], { cwd: resolveCodeRoot(process.cwd(), process.env), env, timeout: 12_000, windowsHide: true }, (_e, out) =>
       resolve(out || ""),
     );
   });
@@ -80,13 +94,34 @@ export async function GET() {
   const file = getProfilePath(userRoot());
   const overrides: Partial<Record<ProfileCadenceKey, number>> = {};
   let enabled = true;
-  if (fs.existsSync(file)) {
+  let revision: string | null = ABSENT_REVISION;
+  let raw: string | undefined;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "";
+    // A missing profile is the first-run case. Any other read error must not
+    // look like defaults, or the form saves those defaults with no revision
+    // once the file can be read again.
+    if (code !== "ENOENT") {
+      return Response.json({ error: "config/profile.yml could not be read." }, { status: 500 });
+    }
+  }
+  if (raw !== undefined) {
+    revision = textRevision(raw);
     let profile: Record<string, unknown> = {};
     try {
-      const parsed = yaml.load(fs.readFileSync(file, "utf8"));
-      profile = isObj(parsed) ? parsed : {};
+      const parsed = yaml.load(raw);
+      // A list or a single value is not a profile. Defaults here would look
+      // like the saved cadence, and a later save is refused anyway.
+      if (!isMapping(parsed)) {
+        return Response.json({ error: "config/profile.yml must contain named settings, not a list or single value." }, { status: 409 });
+      }
+      profile = parsed as Record<string, unknown>;
     } catch {
-      /* unreadable/malformed → show defaults (read is best-effort) */
+      // A syntax error is not an empty profile. Defaults here would look
+      // like the saved cadence, and a later save is refused anyway.
+      return Response.json({ error: "config/profile.yml could not be read as YAML." }, { status: 500 });
     }
     enabled = followupsEnabledFromProfile(profile);
     const source = isObj(profile.followup_cadence) ? profile.followup_cadence : {};
@@ -99,7 +134,7 @@ export async function GET() {
   // `defaultsAvailable: false` tells the form to render its placeholders as
   // unknown rather than inventing a number — an honest gap beats a stale copy.
   const effective = { ...(defaults ?? {}), ...overrides };
-  return Response.json({ defaults: defaults ?? {}, defaultsAvailable: defaults !== null, overrides, effective, enabled });
+  return Response.json({ defaults: defaults ?? {}, defaultsAvailable: defaults !== null, overrides, effective, enabled, revision });
 }
 
 export async function POST(req: Request) {
@@ -126,14 +161,25 @@ export async function POST(req: Request) {
   const file = getProfilePath(userRoot());
   try {
     return await withFileLock(file, () => {
-      // First create seeds from the example, so a profile is never cadence-only.
-      const template = path.join(careerOpsRoot(), "config", "profile.example.yml");
-      const { doc, src } = loadYamlDoc(file, template, "config/profile.yml");
+      // First create seeds from the example, minus the person it describes, so a
+      // profile is never cadence-only and never carries the example's claims.
+      const template = codeFile("config", "profile.example.yml");
+      const { doc, src, seeded } = loadYamlDoc(file, template, "config/profile.yml", firstProfileText);
+      // Optional. Clients that omit it keep the old merge. Clients that send the
+      // revision from GET are refused when another save changed the file first.
+      const currentRevision = seeded ? ABSENT_REVISION : textRevision(src);
+      if (typeof body.revision === "string" && body.revision !== currentRevision) {
+        return Response.json({
+          error: "These cadence settings changed in another tab. The saved values were kept.",
+          revision: currentRevision,
+        }, { status: 409 });
+      }
       setIn(doc, ["followup_cadence"], cadence);
       if (enabled !== undefined) setIn(doc, ["follow_ups", "enabled"], enabled);
-      atomicWriteWithBackup(file, toYaml(doc, src));
+      const text = toYaml(doc, src);
+      atomicWriteWithBackup(file, text);
       const saved = doc.toJS();
-      return Response.json({ ok: true, followup_cadence: saved.followup_cadence, follow_ups: saved.follow_ups });
+      return Response.json({ ok: true, revision: textRevision(text), followup_cadence: saved.followup_cadence, follow_ups: saved.follow_ups });
     });
   } catch (error) {
     return configErrorResponse(error);

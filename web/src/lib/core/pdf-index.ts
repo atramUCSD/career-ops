@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { rootScript, userRoot } from "@/lib/career-ops";
@@ -36,8 +37,9 @@ let warned = false;
  *  callers must treat null as "can't resolve" rather than guessing a path. */
 export async function resolvePdfIndexPath(): Promise<string | null> {
   // Module from the code root, tracker from the active profile's data root.
-  const file = rootScript("tracker-utils");
   const root = userRoot();
+  if (!fs.existsSync(root)) return null;
+  const file = rootScript("tracker-utils");
   const hit = modCache.get(file);
   if (hit) return hit.resolvePdfIndexPath(hit.resolveTrackerPath(root));
   try {

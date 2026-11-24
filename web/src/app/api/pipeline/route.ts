@@ -1,4 +1,4 @@
-import { pipelineSummary } from "@/lib/career-ops";
+import { pipelineSummary, withCloseDates } from "@/lib/career-ops";
 import { pendingInbox } from "@/lib/inbox-pending.mjs";
 
 export const runtime = "nodejs";
@@ -11,9 +11,10 @@ export const dynamic = "force-dynamic"; // always read fresh local files
 // processed backlog made this response megabytes.
 export async function GET() {
   const s = pipelineSummary();
+  const applications = await withCloseDates(s.applications);
   return Response.json({
     inbox: pendingInbox(s.inbox),
-    applications: s.applications,
+    applications,
     root: s.root,
     rootExists: s.rootExists,
   });

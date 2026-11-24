@@ -108,7 +108,7 @@ test('scan records a swallowed first-page HTTP failure as unverified_zero', () =
   }
 });
 
-test('scan lists a provider-tagged short read as truncated and keeps the board healthy', () => {
+test('scan lists a provider-tagged short read as partial, not unverified_zero', () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'career-ops-truncated-'));
   try {
     mkdirSync(join(dataRoot, 'config'));
@@ -137,7 +137,9 @@ test('scan lists a provider-tagged short read as truncated and keeps the board h
     });
     assert.equal(result.status, 0, describeSpawn(result));
     const receipt = JSON.parse(result.stdout);
-    assert.deepEqual(receipt.truncated, ['Partial Board']);
+    // Upstream v1.39 replaced the fork's truncated name list with partial entries
+    // that carry the reason (lib/board-truncation.mjs).
+    assert.deepEqual(receipt.partial, [{ company: 'Partial Board', reason: 'rate-limited' }]);
     assert.deepEqual(receipt.unverified_zero, []);
   } finally {
     rmSync(dataRoot, { recursive: true, force: true });
