@@ -42,6 +42,7 @@ import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 import { analyzeFromContent, loadFollowupsEnabled } from './followup-cadence.mjs';
 import { getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
+import { localToday } from './lib/local-today.mjs';
 
 // The scheduled path (scripts/alert.cmd under Task Scheduler) runs with a
 // minimal environment and sources nothing, so without this the three GMAIL_*
@@ -200,7 +201,26 @@ export function dueFollowups(root = ROOT) {
 
 const link = (href, text) => `<a href="${esc(href)}" style="color:#0f6f6b;font-weight:600;text-decoration:none">${text}</a>`;
 
-export function composeBody({ fresh, upgraded, model, cfg, date, due = [] }) {
+/** Local Monday of the week containing `now`. Local, not UTC: the 19:00 Pacific run is already tomorrow in UTC. */
+export function weekStartOf(now = new Date()) {
+  const d = new Date(now);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return localToday(d);
+}
+
+/**
+ * This week's best pending postings: first seen on or after `since` and at or
+ * above the alert floor, highest match first. Derived from scan-history's
+ * first_seen on every run rather than stored, so it rolls over on Monday by
+ * itself and drops a posting the moment it leaves the pending pipeline.
+ */
+export function weekTop(rows, firstSeen, since, min) {
+  return rows
+    .filter(r => r.cb >= min && (firstSeen.get(r.u)?.seen || '').slice(0, 10) >= since)
+    .sort((a, b) => b.cb - a.cb);
+}
+
+export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '' }) {
   const wrap = s => `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;background:#ffffff;padding:4px">${s}</div>`;
   const h = t => `<h2 style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#4a6068;margin:22px 0 8px">${t}</h2>`;
   const app = cfg.dashboard_url ? path => cfg.dashboard_url.replace(/\/+$/, '') + path : null;
@@ -225,6 +245,11 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [] }) {
       app && link(app('/pipeline'), cloud ? 'Score at your desk' : 'Score, shortlist or dismiss these in Pipeline'),
     ].filter(Boolean);
     out.push(`<p style="margin:10px 0 0;font-size:13.5px">${acts.join(' · ')}</p>`);
+  }
+  // After the run's own news, so a quiet run says so before repeating the week.
+  if (week.length) {
+    out.push(h(`Best of this week (since ${esc(weekStart)}) — ${week.length}`));
+    out.push(rowsTable(week, cfg.max_rows));
   }
   if (due.length) {
     const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
@@ -306,7 +331,8 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   const config = cfg || loadConfig(root);
   const m = model || buildModel({ root, now });
   const state = loadState(root);
-  const date = now.toISOString().slice(0, 10);
+  // Local, not UTC: the 19:00 run is already tomorrow in UTC west of Greenwich.
+  const date = localToday(now);
   const { fresh, upgraded, nextSeen, nextStrong } = diffRows(m.rows, state, config);
   const retired = Math.max(0, m.expired.count - state.expired);
   // A test proves the pipe works, so it sends even when nothing changed.
@@ -323,7 +349,10 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   if (config.dashboard_url) {
     try { due = dueFollowups(root); } catch (e) { console.error(`followups digest FAILED - ${e.message}`); }
   }
-  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due });
+  // The weekly table never un-quiets a run: it repeats what earlier runs already sent.
+  const weekStart = weekStartOf(now);
+  const week = weekTop(m.rows, m.firstSeen || new Map(), weekStart, config.min_match);
+  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart });
   return {
     quiet,
     subject,
