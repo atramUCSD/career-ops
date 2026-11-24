@@ -80,6 +80,12 @@ export function stripHtml(html) {
  * one stray mention of Figma in a benefits paragraph cannot manufacture a
  * designer role.
  */
+// Palantir reqs name the build craft in the platform's own words (Ontology,
+// OSDK, Workshop modules, Pipeline Builder) and rarely say React or front end,
+// so without this a Foundry app-building role read as zero hats. Workshop is
+// qualified: a bare "workshop" is a design-facilitation word in UX postings.
+const FOUNDRY_BUILD = /\bosdk\b|ontology sdk|pipeline builder|workshop (?:app|application|module|widget)s?|(?:palantir|foundry) workshop|\bontology (?:objects?|model(?:ing)?|design)\b/i;
+
 export const HATS = {
   designer: [
     /user research/i, /wireframe/i, /prototyp/i, /\bfigma\b/i, /usability/i,
@@ -91,20 +97,22 @@ export const HATS = {
     /\brest\b|graphql|\bapi\b/i, /code review/i, /component library/i,
     /\bnode\.?js\b/i, /\bpython\b/i, /\bgit\b|version control/i,
     /front[- ]?end|full[- ]?stack/i, /ship (?:code|features)|write code|software development/i,
+    FOUNDRY_BUILD,
   ],
   ai_advocate: [
     /\bllm\b|large language model/i, /gen(?:erative )?ai\b/i, /forward[- ]deployed/i,
     /prompt engineer/i, /ai adoption|ai enablement|drive adoption/i,
     /customer demo|demo(?:ing)? to (?:customers|clients)/i, /evangeli[sz]/i,
     /\bagentic\b/i, /train(?:ing)? users|enablement/i, /machine learning/i,
+    /\baip\b|agent studio/i,
   ],
 };
 
 // A hat fires on two distinct signal terms. The developer class needs one more
 // rule: 'API' and 'Python' appear in every analytics req ever written, so two
 // of those alone is not a building job. At least one term has to name the
-// craft itself (a framework, the front end, shipping code).
-const DEVELOPER_CORE = /\breact\b|typescript|javascript|\bhtml\b|\bcss\b|component library|\bnode\.?js\b|front[- ]?end|full[- ]?stack|code review|ship (?:code|features)|write code/i;
+// craft itself (a framework, the front end, shipping code, a Foundry build tool).
+const DEVELOPER_CORE = new RegExp(String.raw`\breact\b|typescript|javascript|\bhtml\b|\bcss\b|component library|\bnode\.?js\b|front[- ]?end|full[- ]?stack|code review|ship (?:code|features)|write code|` + FOUNDRY_BUILD.source, 'i');
 
 export function hatsIn(text) {
   const out = [];
@@ -117,7 +125,8 @@ export function hatsIn(text) {
 }
 
 const FRAMEWORKS = {
-  foundry: /palantir|\bfoundry\b/i,
+  // Azure AI Foundry and Intel Foundry are other products that share the word.
+  foundry: /palantir|(?<!azure ai |intel )\bfoundry\b/i,
   salesforce: /salesforce|\bapex\b.*\bvisualforce\b/i,
   servicenow: /servicenow|service now/i,
   power_platform: /power platform|power apps|powerapps|power automate/i,
@@ -675,8 +684,14 @@ function selfTest() {
   assert(hats.length === 3, `three hats, got ${hats.join(',')}`);
   assert(hatsIn('Manage the quarterly financial model in Excel and SQL.').length === 0, 'finance JD fires no hats');
   assert(hatsIn('We use Figma.').length === 0, 'one term is not a hat');
+  const pal = hatsIn('Develop and maintain Workshop applications and Ontology objects in Palantir Foundry, write Python transforms, and build AIP Logic functions with machine learning teams.');
+  assert(pal.includes('developer') && pal.includes('ai_advocate'), `a Foundry build req is developer + AI advocate, got ${pal.join(',')}`);
+  assert(!hatsIn('Facilitate stakeholder workshops and document the REST API with Python examples.').includes('developer'),
+    'a facilitation workshop is not a Foundry build term');
 
   assert(frameworksIn('experience with ServiceNow ITSM').includes('servicenow'), 'servicenow');
+  assert(!frameworksIn('nothing here', 'AI Developer (Azure AI Foundry)').includes('foundry'), 'Azure AI Foundry is not Palantir');
+  assert(frameworksIn('nothing here', 'Palantir Foundry Developer').includes('foundry'), 'Palantir Foundry in the title');
   assert(frameworksIn('x'.repeat(900) + ' we sync Salesforce into the warehouse').length === 0,
     'a framework named deep in the body is a data source, not the job');
   assert(frameworksIn('nothing here', 'Senior Salesforce Developer').includes('salesforce'), 'framework in the title');
