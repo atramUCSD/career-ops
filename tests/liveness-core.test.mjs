@@ -952,3 +952,30 @@ isClosureEvidence({ result: 'expired', code: 'hard_expired' }) === true
     ? pass('check-liveness.mjs --discard-expired selects URLs through the shared predicate')
     : fail('check-liveness.mjs builds its discard list without discardableExpiredUrls() — an unreadable page would be closed');
 }
+
+console.log('\nliveness-core — JSON-LD validThrough closes a posting whose Apply button survived');
+
+{
+  const vt = (validThrough) => classifyLiveness({
+    status: 200,
+    requestedUrl: 'https://jobs.example.com/roles/123',
+    finalUrl: 'https://jobs.example.com/roles/123',
+    bodyText: `Senior Engineer\n${'Build and run the platform. '.repeat(20)}`,
+    applyControls: ['Apply'],
+    validThrough,
+    now: new Date('2026-11-23T12:00:00Z'),
+  });
+  const past = vt('2026-11-01');
+  past.result === 'expired' && past.code === 'valid_through_passed'
+    ? pass('validThrough three weeks gone wins over the Apply button -> expired')
+    : fail(`past validThrough not expired: ${JSON.stringify(past)}`);
+  vt('2026-12-31T23:59:59Z').result === 'active'
+    ? pass('future validThrough stays active')
+    : fail('future validThrough was read as closed');
+  vt('2026-11-23').result === 'active'
+    ? pass('validThrough inside the grace day stays active')
+    : fail('validThrough inside the grace day was read as closed');
+  vt('not a date').result === 'active' && vt('').result === 'active'
+    ? pass('unparseable or empty validThrough is ignored')
+    : fail('a junk validThrough changed the verdict');
+}
