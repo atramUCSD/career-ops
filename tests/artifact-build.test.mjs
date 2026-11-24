@@ -119,9 +119,20 @@ model.rows.map(r => r.lane).join(',') === 'devrel,gtm,core'
 // The pipeline row for x.test/2 has no `posted:`; scan-history does. Without
 // this backfill a fifth of the live rows would read "unknown" while the date
 // sat one file over.
-model.rows[1].p === '2026-08-11' && model.rows[1].age === 10
+model.rows[1].p === '2026-08-11'
   ? pass('a missing posted date is backfilled from scan-history')
-  : fail(`backfill failed: ${JSON.stringify({ p: model.rows[1].p, age: model.rows[1].age })}`);
+  : fail(`backfill failed: ${JSON.stringify({ p: model.rows[1].p })}`);
+
+// x.test/2 was first seen 2026-08-01, ten days before the posted date the
+// board now claims: a bumped date. Age counts from the sighting (20 days), not
+// the claim (10).
+model.rows[1].age === 20
+  ? pass('age counts from first_seen when the board reports a later posted date')
+  : fail(`bumped posted date reset the age: ${model.rows[1].age}`);
+
+model.rows[0].age === 3
+  ? pass('a row with no scan-history sighting keeps its posted-date age')
+  : fail(`posted-only age changed: ${model.rows[0].age}`);
 
 model.rows[1].trust === 72 && model.hasTrust
   ? pass('trust score is read from scan-history and enables the column')
