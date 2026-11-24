@@ -6,7 +6,8 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
-import { ATS_LABEL, ATS_SOURCES, cleanChips, type AtsSource, type ExploreFilters } from "@/lib/explore";
+import { ATS_LABEL, ATS_SOURCES, cleanChips, type AtsSource, type EmployerSource, type ExploreFilters } from "@/lib/explore";
+import { CHINA_PRESET, CHINA_SOURCES, EMPLOYER_LABEL } from "@/lib/employer-preset.mjs";
 
 const RECENCY = [
   { label: "24h", days: 1 },
@@ -98,11 +99,14 @@ export function FilterBuilder({
   filters,
   onChange,
   seededFrom = [],
+  disabled = false,
 }: {
   filters: ExploreFilters;
   onChange: (f: ExploreFilters) => void;
   seededFrom?: string[];
+  disabled?: boolean;
 }) {
+  const employer = filters.preset === CHINA_PRESET;
   const [advanced, setAdvanced] = useState(false);
   const set = (patch: Partial<ExploreFilters>) => onChange({ ...filters, ...patch });
   const toggleAts = (a: AtsSource) => {
@@ -112,19 +116,74 @@ export function FilterBuilder({
   };
 
   return (
-    <div className="space-y-4">
+    <fieldset disabled={disabled} className="min-w-0 space-y-4">
       <style>{STYLE}</style>
 
-      <Field label="Roles to find" hint={filters.positive.length === 0 ? "empty = every fresh posting" : undefined}>
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium text-foreground">Discovery sources</legend>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label className="inline-flex items-center gap-2 max-sm:min-h-11">
+            <input type="radio" name="explore-preset" className="size-4 accent-brand focus-ring" checked={!employer} onChange={() => set({ preset: undefined })} />
+            Public ATS network
+          </label>
+          <label className="inline-flex items-center gap-2 max-sm:min-h-11">
+            <input
+              type="radio"
+              name="explore-preset"
+              className="size-4 accent-brand focus-ring"
+              checked={employer}
+              onChange={() => set({ preset: CHINA_PRESET, employers: [...CHINA_SOURCES] as EmployerSource[] })}
+            />
+            China employer preset
+          </label>
+        </div>
+      </fieldset>
+
+      {employer && (
+        <Card inset>
+          <fieldset aria-describedby="employer-scope employer-selection">
+            <legend className="mb-2 text-sm font-medium text-foreground">Employers</legend>
+            <div className="flex flex-wrap gap-4">
+              {CHINA_SOURCES.map((id) => (
+                <label key={id} className="inline-flex items-center gap-2 text-sm max-sm:min-h-11">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-brand focus-ring rounded"
+                    checked={filters.employers?.includes(id as EmployerSource) ?? false}
+                    onChange={(e) =>
+                      set({
+                        employers: e.target.checked
+                          ? [...(filters.employers ?? []), id as EmployerSource]
+                          : (filters.employers ?? []).filter((x) => x !== id),
+                      })
+                    }
+                  />
+                  {EMPLOYER_LABEL[id as keyof typeof EMPLOYER_LABEL]}
+                </label>
+              ))}
+            </div>
+            <p id="employer-selection" className="mt-2 text-xs text-muted">
+              {filters.employers?.length ? "Only selected employers will be scanned." : "Select at least one employer to start a scan."}
+            </p>
+            <p id="employer-scope" className="mt-2 text-xs text-muted">
+              Employer selection does not guarantee mainland-China, technical or experienced-hire eligibility. Check the original JD. Role and location terms are optional; unknown locations may remain, and remote titles may match. Locations are term filters, not eligibility checks. No posting-date cutoff applies. Other ATS filters are inactive for this preset. Coverage is limited to 10 pages per employer; limits or source problems are reported as incomplete.
+            </p>
+          </fieldset>
+        </Card>
+      )}
+
+      <Field label="Roles to find" hint={filters.positive.length === 0 ? (employer ? "empty = all titles" : "empty = every fresh posting") : undefined}>
         <KeywordField values={filters.positive} tone="inc" placeholder="AI platform, ML infrastructure, staff engineer…" ariaLabel="Roles to find" onChange={(v) => set({ positive: v })} />
-        {seededFrom.length > 0 && filters.positive.length > 0 && (
+        {!employer && seededFrom.length > 0 && filters.positive.length > 0 && (
           <p className="mt-1.5 text-xs text-faint">Seeded from your {seededFrom.join(" + ")} — edit freely.</p>
         )}
       </Field>
 
-      <Field label="Exclude">
-        <KeywordField values={filters.negative} tone="exc" placeholder="manager, sales, contract…" ariaLabel="Exclude" onChange={(v) => set({ negative: v })} />
-      </Field>
+      {!employer && (
+        <Field label="Exclude">
+          <KeywordField values={filters.negative} tone="exc" placeholder="manager, sales, contract…" ariaLabel="Exclude" onChange={(v) => set({ negative: v })} />
+        </Field>
+      )}
 
       <Field
         label={
@@ -143,6 +202,7 @@ export function FilterBuilder({
         />
       </Field>
 
+      {!employer && (
       <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
         <div className="min-w-[18rem] max-sm:min-w-0">
           <Field
@@ -193,7 +253,9 @@ export function FilterBuilder({
           </div>
         </Field>
       </div>
+      )}
 
+      {!employer && (
       <Button
         type="button"
         variant="ghost"
@@ -206,8 +268,9 @@ export function FilterBuilder({
         More location controls &amp; scan depth
         <ChevronDown aria-hidden className={cn("size-3.5 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out", advanced && "rotate-180")} />
       </Button>
+      )}
 
-      {advanced && (
+      {!employer && advanced && (
         <Card inset className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Always include" hint="rescues a multi-location posting">
@@ -234,6 +297,6 @@ export function FilterBuilder({
           </Field>
         </Card>
       )}
-    </div>
+    </fieldset>
   );
 }

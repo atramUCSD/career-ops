@@ -5,18 +5,20 @@ import { loadYamlDoc } from "@/lib/yaml-doc.mjs";
 
 export const dynamic = "force-dynamic";
 
-function readWatched(): { watched: WatchedCompany[]; error: string | null } {
+function readWatched(): { watched: WatchedCompany[]; missing: boolean; error: string | null } {
   // The active profile's file, seeded from the code root's shipped example.
   try {
     const { doc, seeded } = loadYamlDoc(portalsConfigPath(userRoot()), codeFile("templates", "portals.example.yml"));
-    return { watched: seeded ? [] : watchedCompanies(doc.toJS()), error: null };
+    return { watched: seeded ? [] : watchedCompanies(doc.toJS()), missing: seeded, error: null };
   } catch (e) {
-    return { watched: [], error: e instanceof Error ? e.message : String(e) };
+    return { watched: [], missing: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
 export default function PortalsPage() {
-  const { watched, error } = readWatched();
+  const { watched, missing, error } = readWatched();
+  // Name the file the page reads, which CAREER_OPS_PORTALS can move.
+  const target = process.env.CAREER_OPS_PORTALS?.trim() ? portalsConfigPath(userRoot()) : "portals.yml";
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24">
       <div className="mb-6">
@@ -34,7 +36,7 @@ export default function PortalsPage() {
           Could not read <code>portals.yml</code>: {error}
         </p>
       )}
-      <PortalsView watched={watched} />
+      <PortalsView watched={watched} missing={missing} target={target} />
     </div>
   );
 }

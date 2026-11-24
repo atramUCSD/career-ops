@@ -23,6 +23,21 @@ const ORIGIN = 'https://jobs.apple.com';
 const PAGE_SIZE = 20; // fixed by the API
 const MAX_PAGES = 60; // 1,200 postings; San Diego alone was ~430 at wiring time
 
+// The posting never says what PIPE means, so the note claims no more than the
+// label (upstream #6196). A hint on the pipeline entry; nothing is filtered on it.
+const PIPE_NOTE = 'Apple labels this posting PIPE: it may be a talent pipeline, not a specific opening';
+
+// Apple gives a city as a bare name with countryName beside it; a location filter
+// that lists countries only sees this string (upstream #6452). Level-1 entries are
+// the country already. Non-string fields pass through unjoined.
+/** @param {any} l */
+function placeOf(l) {
+  const name = l?.name;
+  const country = l?.countryName;
+  if (typeof name !== 'string' || typeof country !== 'string') return name;
+  return name && country && l.level !== 1 && !name.includes(country) ? `${name}, ${country}` : name;
+}
+
 /** @param {import('./_types.js').PortalEntry & {apple?: {locations?: string[]}}} entry */
 function locationsOf(entry) {
   const locs = entry.apple?.locations;
@@ -84,8 +99,9 @@ export default {
           title: String(r.postingTitle || '').trim(),
           url: `${ORIGIN}/en-us/details/${detailId}/${r.transformedPostingTitle || 'job'}`,
           company: entry.name,
-          location: (r.locations || []).map((l) => l?.name).filter(Boolean).join('; '),
+          location: [...new Set((r.locations || []).map(placeOf).filter(Boolean))].join('; '),
           postedAt: Number.isNaN(posted) ? undefined : posted,
+          ...(r.type === 'PIPE' || /^PIPE-/.test(String(r.id)) ? { note: PIPE_NOTE } : {}),
         });
       }
       if (fresh === 0 || results.length < PAGE_SIZE) break;

@@ -27,8 +27,9 @@
  *   - Per-job HTML (LinkedIn): the guest endpoint returns the rendered posting as
  *     HTML and answers 200 for closed postings too, so `interpret` reads two
  *     independent signals out of the body and only concludes when they agree.
- *     Zoho Recruit is the same shape: its posting page embeds the record and
- *     answers 200 for a removed posting too, so `interpret` reads the body.
+ *     Zoho Recruit and UltiPro are the same shape: their posting pages embed
+ *     the record and answer 200 for a removed posting too, so `interpret` reads
+ *     the body.
  *
  * SSRF-safe by construction: the request URL is built from a FIXED, hard-coded API
  * host plus path segments extracted from the posting URL with a strict charset
@@ -41,9 +42,13 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_USER_AGENT, BROWSER_LIKE_USER_AGENT } from './user-agent.mjs';
 import { classifyFullListAbsence } from './liveness-core.mjs';
 import { parseWwrFeed } from './providers/weworkremotely.mjs';
+import { hireHiveTenantOf } from './providers/hirehive.mjs';
 import { ZOHO_HOST_RE, isZohoRecordClosed, parseZohoDetailPage } from './providers/zoho-recruit.mjs';
+import { HOST_RE as ULTIPRO_HOST_RE, extractCandidateOpportunityDetail } from './providers/ultipro.mjs';
 import { VEJ_KEY_MONITOR } from './providers/vdab.mjs';
 import { GEM_API_URL, JOB_DETAIL_QUERY as GEM_JOB_QUERY } from './providers/gem.mjs';
+import { PATH_BREAKING_CHAR, PATH_BREAKING_CHAR_ENCODED_ONCE } from './providers/arbeitsagentur.mjs';
+import { resolveHibobTenant } from './providers/hibob.mjs';
 import { atsVendorOf } from './ats-vendor.mjs';
 import { linkedInJobId, linkedInGuestUrl } from './lib/linkedin-url.mjs';
 import { getCareerOpsRoot } from './path-resolver.mjs';
@@ -51,6 +56,8 @@ import { getCareerOpsRoot } from './path-resolver.mjs';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
 const TIMEOUT_MS = 8_000;
+// Arbeitsagentur: the hexadecimal digits of an encoded character can be in either case.
+const PATH_BREAKING_CHAR_ENCODED_ONCE_RE = new RegExp(PATH_BREAKING_CHAR_ENCODED_ONCE, 'gi');
 // Strict path-segment charset. Anything with a slash, dot-dot, or other char is
 // rejected before it can reach the fixed-host API URL template. The one escape
 // allowed is %20, because some Ashby org slugs contain a space (#5018). A space
@@ -106,17 +113,21 @@ async function confirmGuessedBoard({ board }) {
 //   `timeoutMs`  — override the default fetch timeout (slow/rate-limited APIs).
 //   `throttleMs` — minimum interval between our requests to this provider.
 //   `accept`     — override the Accept header (providers that answer in HTML).
-//   `headers`    — extra request headers (APIs gated on a public client key).
-//                  May be an async function `(parts) => headers | null` for
-//                  rungs gated on a RUNTIME credential (an OAuth token, a
-//                  rotating JWT): resolving to null skips the rung cleanly —
-//                  no request, no verdict, never a throw.
+//   `headers`    — extra request headers (APIs gated on a public client key),
+//                  or a function of the extracted params that returns them
+//                  (see the `hibob` entry; resolved in resolveAtsApi). A
+//                  zero-argument async function resolves a RUNTIME credential
+//                  (an OAuth token, a rotating JWT) per request: resolving to
+//                  null skips the rung cleanly — no request, no verdict,
+//                  never a throw.
 //   `method`     — HTTP method of the API request; defaults to GET.
 //   `body`       — builds the request body from the extracted params, for an
 //                  endpoint that only answers a POST (see the `meituan` entry).
 //   `interpret`  — read the response body to decide liveness (org-level APIs
 //                  where a 200 alone doesn't prove THIS posting is live, and
-//                  per-job APIs that answer 200 for a closed posting).
+//                  per-job APIs that answer 200 for a closed posting). The third
+//                  argument is the request's abort signal, for a provider that
+//                  needs a second request to decide (see the `hibob` entry).
 //   `interpretStatuses` — the statuses whose body `interpret` reads; defaults
 //                  to [200]. A provider that answers a closed posting with an
 //                  error status carrying a recognisable body lists that status
@@ -446,6 +457,96 @@ const ATS_PROVIDERS = [
     },
   },
   {
+    id: 'hirehive',
+    // <tenant>.hirehive.com/<title-slug>-<shortid> reads the tenant's per-posting
+    // v2 API (`job_<shortid>`); /job/<number>[/<title-slug>] reads the v1 API by
+    // that number. Both answer 200 with the posting and 404 with a JSON
+    // `message`. The posting page says "This job is no longer available." for
+    // an unpublished posting, which is the API's "Job is not published"; the
+    // other messages ("Job not found", "Company not found", "Job does not match
+    // company") do not prove a posting closed, so they stay inconclusive.
+    match(u) {
+      const tenant = hireHiveTenantOf(u.hostname);
+      if (!tenant) return null;
+      const host = `${tenant}.hirehive.com`;
+      const byNumber = u.pathname.match(/^\/job\/(\d+)(?:\/[^/]*)?\/?$/);
+      if (byNumber) return { host, version: 'v1', id: byNumber[1] };
+      const bySlug = u.pathname.match(/^\/[^/]*-([A-Za-z0-9]+)\/?$/);
+      return bySlug ? { host, version: 'v2', id: `job_${bySlug[1]}` } : null;
+    },
+    api: ({ host, version, id }) => `https://${host}/api/${version}/jobs/${id}`,
+    interpretStatuses: [200, 404],
+    api404Authoritative: false,
+    async interpret(res, { id }) {
+      let json;
+      try { json = await res.json(); } catch { return null; }
+      return classifyHireHivePosting(json, id, res.status);
+    },
+  },
+  {
+    id: 'ultipro',
+    // {host}/{tenant}/JobBoard/{boardId}/OpportunityDetail?opportunityId={id}, the
+    // URL providers/ultipro.mjs writes. Like Zoho Recruit, UKG has no per-posting
+    // JSON endpoint: the detail page embeds the record (see providers/ultipro.mjs)
+    // and answers 200 for a closed posting too, so `interpret` reads the body.
+    //
+    // The browser reads a closed posting here as uncertain: it either keeps its
+    // page without an Apply control or gets the board's near-empty page, and on
+    // 2026-10-28 all 57 closed postings read uncertain. Measured that day on 156
+    // postings across 24 tenants, against each board's own listing: 99 listed
+    // postings carried an open record, 14 unlisted ones a closed record and 42
+    // the empty page's notice; the last, an internal-only posting, stays with
+    // the browser.
+    match(u) {
+      if (!ULTIPRO_HOST_RE.test(u.hostname)) return null;
+      const m = u.pathname.match(/^\/([^/]+)\/JobBoard\/([^/]+)\/OpportunityDetail\/?$/);
+      const id = u.searchParams.get('opportunityId');
+      if (!m || !id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+      // UKG reads the id in any case and answers with the record's own lower-case id.
+      return { host: u.hostname, tenant: m[1], boardId: m[2], id: id.toLowerCase() };
+    },
+    api: ({ host, tenant, boardId, id }) => `https://${host}/${tenant}/JobBoard/${boardId}/OpportunityDetail?opportunityId=${id}`,
+    accept: 'text/html',
+    async interpret(res, { id }) {
+      let html;
+      try { html = await res.text(); } catch { return null; }
+      return classifyUltiproDetailPage(html, id);
+    },
+  },
+  {
+    id: 'hibob',
+    // {tenant}.careers.hibob.com/jobs/{uuid}[/apply], the URL providers/hibob.mjs
+    // writes. The posting page reads only this per-posting endpoint and, when
+    // it answers 404, shows "No job openings match this URL" in place of the
+    // posting, and a 200 is a live posting. A label with no careers site answers
+    // 404 with the same body on its board endpoint too, so a 404 closes the
+    // posting only when the tenant's board answers 200; otherwise it stays
+    // inconclusive. The `companyidentifier` header names the tenant; without it,
+    // or for a label that is not a tenant, the answer is 401, also inconclusive.
+    match(u) {
+      const tenant = resolveHibobTenant(u.href);
+      if (!tenant) return null;
+      const m = u.pathname.match(/^\/jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/apply)?\/?$/i);
+      return m ? { tenant, jobId: m[1] } : null;
+    },
+    api: ({ tenant, jobId }) => `https://${tenant}.careers.hibob.com/api/job-ad/${jobId}/application-form`,
+    headers: ({ tenant }) => ({ companyidentifier: tenant }),
+    interpretStatuses: [404],
+    api404Authoritative: false,
+    async interpret(res, { tenant }, signal) {
+      await res.body?.cancel().catch(() => {});
+      const board = await fetch(`https://${tenant}.careers.hibob.com/api/job-ad`, {
+        headers: { 'user-agent': DEFAULT_USER_AGENT, accept: 'application/json', companyidentifier: tenant },
+        redirect: 'error',
+        signal,
+      });
+      await board.body?.cancel().catch(() => {});
+      return board.status === 200
+        ? { result: 'expired', code: 'hibob_api_gone', reason: 'HiBob answers 404 for the posting while the tenant board answers 200' }
+        : null;
+    },
+  },
+  {
     id: 'weworkremotely',
     match(u) {
       if (u.hostname !== 'weworkremotely.com' || !/^\/remote-jobs\/[^/]+\/?$/.test(u.pathname)) return null;
@@ -507,7 +608,8 @@ const ATS_PROVIDERS = [
     // DETAIL endpoint still answers (probed 2026-08-28: 200 JSON for ten live
     // refnrs sampled from a fresh v6 search, 404 STELLENANGEBOT_NICHT_GEFUNDEN
     // for an unknown one, and every v5/v6 detail variant 403s this key), so a
-    // genuine per-job answer: 200 is proof of life, a bare 404 is trustworthy.
+    // genuine per-job answer: a 200 naming the requested refnr is proof of life,
+    // and a 404 is trusted only with the posting-level code (interpretGone).
     //
     // base64url, not standard base64 — "+" and "/" would break the path
     // segment — and its output alphabet [A-Za-z0-9_-] satisfies SAFE_SEGMENT by
@@ -517,16 +619,27 @@ const ATS_PROVIDERS = [
       if (u.hostname !== 'www.arbeitsagentur.de') return null;
       const m = u.pathname.match(/^\/jobsuche\/jobdetail\/([^/]+)\/?$/);
       if (!m) return null;
+      // The path holds the refnr encoded once, except a slash, which is encoded
+      // once or twice (%2F or %252F). Decoding once keeps a literal percent sign
+      // and leaves only a twice-encoded slash still encoded.
       let refnr;
       try {
-        refnr = decodeURIComponent(m[1]);
+        refnr = decodeURIComponent(m[1]).replace(PATH_BREAKING_CHAR_ENCODED_ONCE_RE, PATH_BREAKING_CHAR);
       } catch {
         return null; // malformed percent-encoding → not a refnr we can claim
       }
-      return refnr ? { ref: Buffer.from(refnr).toString('base64url') } : null;
+      return refnr ? { refnrBase64: Buffer.from(refnr).toString('base64url') } : null;
     },
-    api: ({ ref }) => `https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/${ref}`,
+    api: ({ refnrBase64 }) => `https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/${refnrBase64}`,
     headers: { 'X-API-Key': 'jobboerse-jobsuche' }, // the endpoint 403s without it
+    async interpret(res, { refnrBase64 }) {
+      // A 200 describing a different posting proves nothing about this one.
+      let posting;
+      try { posting = await res.json(); } catch { return null; }
+      return posting?.referenznummer === Buffer.from(refnrBase64, 'base64url').toString() && posting?.stellenangebotsTitel
+        ? { result: 'active', code: 'arbeitsagentur_api_active', reason: 'Arbeitsagentur returns the matching job detail' }
+        : null;
+    },
     async interpretGone(res) {
       // This route died wholesale once (#2494). A posting-level 404 carries
       // messages[].code STELLENANGEBOT_NICHT_GEFUNDEN in its body; a
@@ -1471,6 +1584,23 @@ export function classifyVdabVacancy(json, id, httpStatus = 200) {
 }
 
 /**
+ * Classify one HireHive per-posting API answer (see the `hirehive` entry).
+ * A 200 counts only when the body is the posting the URL names.
+ * @param {any} json
+ * @param {string} id - `job_<shortid>` (v2) or the posting number (v1)
+ * @param {number} httpStatus
+ */
+export function classifyHireHivePosting(json, id, httpStatus = 200) {
+  if (httpStatus === 404) {
+    return json?.message === 'Job is not published'
+      ? { result: 'expired', code: 'hirehive_unpublished', reason: 'HireHive API: "Job is not published" (the posting page says the job is no longer available)' }
+      : null;
+  }
+  if (httpStatus !== 200 || !json || String(json.id) !== String(id) || typeof json.title !== 'string' || !json.title.trim()) return null;
+  return { result: 'active', code: 'hirehive_api_ok', reason: 'HireHive API returns the published posting (live)' };
+}
+
+/**
  * Decide liveness for one Zoho Recruit posting from its own page.
  * Pure + deterministic (no I/O), mirroring classifyAshbyBoard.
  *
@@ -1499,6 +1629,47 @@ export function classifyZohoPostingPage(html, id) {
     : null;
 }
 
+// The notice on UKG's empty detail page, the one the browser shows as "This
+// opportunity is currently not available." An internal-only posting's page has
+// no record either, but carries a sign-in notice instead, so it does not match.
+const ULTIPRO_UNAVAILABLE_NOTICE = 'data-i18n="Opportunity.OpportunityError.OpportunityUnavailableMessage"';
+
+/**
+ * Decide liveness for one UltiPro (UKG Pro Recruiting) posting from its own
+ * detail page. Pure + deterministic (no I/O), mirroring classifyZohoPostingPage.
+ *
+ * A posting's page embeds its record, and the record for THIS id says whether
+ * it is closed: `OpportunityIsClosed` false is live, true is closed (a closed
+ * posting can keep its whole page, only without an Apply control). A posting
+ * UKG no longer shows gets the board's empty page: no record, and the
+ * "opportunity unavailable" notice. Anything else (a record for another id or
+ * without the flag, an internal-only notice, an error page, a markup change)
+ * returns null so the browser rung decides.
+ *
+ * @param {any} html - the detail page's body
+ * @param {string} id - the opportunityId from the posting URL
+ * @returns {{ result: 'active' | 'expired', code: string, reason: string } | null}
+ */
+export function classifyUltiproDetailPage(html, id) {
+  if (typeof html !== 'string' || !html) return null;
+  let page;
+  try {
+    page = extractCandidateOpportunityDetail(html, id);
+  } catch {
+    return null; // a record for another id, or one that no longer parses
+  }
+  if (page.status === 'ok') {
+    const closed = page.detail.OpportunityIsClosed;
+    if (typeof closed !== 'boolean') return null;
+    return closed
+      ? { result: 'expired', code: 'ultipro_api_closed', reason: 'UKG marks the opportunity closed (OpportunityIsClosed)' }
+      : { result: 'active', code: 'ultipro_api_open', reason: 'UKG marks the opportunity open (live)' };
+  }
+  return html.includes(ULTIPRO_UNAVAILABLE_NOTICE)
+    ? { result: 'expired', code: 'ultipro_api_unavailable', reason: 'UKG shows "This opportunity is currently not available."' }
+    : null;
+}
+
 /**
  * Decide liveness for one Workday posting from the body of a 403 on its per-job
  * CXS endpoint. Pure + deterministic (no I/O), mirroring classifyAshbyBoard.
@@ -1523,7 +1694,7 @@ export function classifyWorkday403(json) {
  * Map a posting URL to its ATS API URL, or null if it isn't a known ATS posting
  * (or any extracted segment fails the strict charset). Pure + deterministic.
  * @param {string} rawUrl
- * @returns {{ ats: string, apiUrl: string, method: string, body?: string, parts: Record<string, string>, timeoutMs?: number, throttleMs?: number, accept?: string, headers?: Record<string, string> | ((parts: Record<string, string>) => Promise<Record<string, string> | null>), interpret?: (res: Response, parts: Record<string, string>) => Promise<{ result: 'active' | 'expired' | 'uncertain', code: string, reason: string } | null>, interpretStatuses?: number[], api404Authoritative: boolean } | null}
+ * @returns {{ ats: string, apiUrl: string, method: string, body?: string, parts: Record<string, string>, timeoutMs?: number, throttleMs?: number, accept?: string, headers?: Record<string, string> | ((parts: Record<string, string>) => Promise<Record<string, string> | null>), interpret?: (res: Response, parts: Record<string, string>, signal: AbortSignal) => Promise<{ result: 'active' | 'expired' | 'uncertain', code: string, reason: string } | null>, interpretStatuses?: number[], api404Authoritative: boolean } | null}
  */
 export function resolveAtsApi(rawUrl) {
   let u;
@@ -1556,7 +1727,9 @@ export function resolveAtsApi(rawUrl) {
       interpretGone: provider.interpretGone,
       interpretOther: provider.interpretOther,
       accept: provider.accept,
-      headers: provider.headers,
+      // Params functions (hibob) resolve here; zero-arity async credential
+      // resolvers stay functions and resolve per request in checkLivenessViaApi.
+      headers: typeof provider.headers === 'function' && provider.headers.length ? provider.headers(parts) : provider.headers,
       throttleMs: provider.throttleMs,
       interpretStatuses: provider.interpretStatuses,
       api404Authoritative: provider.api404Authoritative !== false,
@@ -1579,14 +1752,36 @@ export function isAtsPosting(url) {
 // greenhouse-embedded (a company careers page carrying only `?gh_jid=`) reaches
 // the same per-job Greenhouse endpoint once its embed redirect names the board.
 // Zoho Recruit has no JSON API; the posting page resolveAtsApi() points at
-// embeds the record with its HTML `Job_Description`.
+// embeds the record with its HTML `Job_Description`. UltiPro is the same: its
+// detail page embeds the `CandidateOpportunityDetail` record with its HTML
+// `Description`. HiBob's per-posting endpoint carries the posting's HTML
+// description, responsibilities, requirements and benefits.
 // Workable canonical and share links expose description, requirements and benefits
 // on the per-posting v2 API, after the existing guarded account-resolution hop.
+// HireHive's per-posting API carries the description HTML.
 // Microsoft and LinkedIn are on ATS_PROVIDERS
 // for liveness only — their public endpoints answer search/status, never body
 // text — so they are deliberately excluded here; see fetch-jd.mjs / the
 // fetch*Jd() family in browser-extract.mjs for the per-provider fetchers.
-export const JD_TEXT_API_ATS = new Set(['greenhouse', 'greenhouse-embedded', 'lever', 'ashby', 'workday', 'smartrecruiters', 'zoho-recruit', 'workable', 'workable-short', 'gem', 'himalayas']);
+//
+// One ATS per line, in alphabetical order: PRs that add different ATSes then
+// touch different lines, which reduces merge conflicts.
+export const JD_TEXT_API_ATS = new Set([
+  'ashby',
+  'gem',
+  'greenhouse',
+  'greenhouse-embedded',
+  'hibob',
+  'himalayas',
+  'hirehive',
+  'lever',
+  'smartrecruiters',
+  'ultipro',
+  'workable',
+  'workable-short',
+  'workday',
+  'zoho-recruit',
+]);
 
 /**
  * Zero-token liveness check via the posting's ATS API.
@@ -1691,7 +1886,7 @@ export async function checkLivenessViaApi(url, { boardCache } = {}) {
       if (verdict) boardCache.set(apiUrl, json);
       return verdict;
     }
-    if (interpret && (interpretStatuses || [200]).includes(res.status)) return await interpret(res, parts);
+    if (interpret && (interpretStatuses || [200]).includes(res.status)) return await interpret(res, parts, controller.signal);
     if (res.status === 200) {
       return { result: 'active', code: `${ats}_api_ok`, reason: 'ATS API returns the posting (live)' };
     }

@@ -23,6 +23,15 @@ const count = (v) => Number.isInteger(v) && v >= 0;
  * @param {Record<string, unknown>} body
  * @returns {{ patch: Record<string, unknown> } | { error: string }}
  */
+// A plain YAML mapping: js-yaml yields plain objects, so any other prototype
+// (Date, array) is not one. Shared by the cadence route and workplace-policy.
+/** @param {unknown} value */
+export function isMapping(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 export function portalsPatch(body) {
   const patch = { title_filter: {}, location_filter: {}, salary_filter: {} };
 

@@ -330,7 +330,7 @@ export function SetupWizard({
         ) : (
           <CvIngest
             embedded
-            onSaved={(seed) => {
+            onSaved={(_markdown, seed) => {
               setForm((f) => {
                 let n = f;
                 if (seed?.roles?.length && !f.roles.length) n = seed.roles.reduce(addRole, n);

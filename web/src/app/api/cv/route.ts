@@ -2,37 +2,48 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { userRoot } from "@/lib/career-ops";
-import { atomicWriteWithBackup } from "@/lib/core/safe-write";
+import { atomicWrite, atomicWriteWithBackup } from "@/lib/core/safe-write";
 import { withFileLock, FileBusyError } from "@/lib/core/file-lock";
+import { decideCvWrite } from "@/lib/cv-write.mjs";
 import { readJsonObject } from "@/lib/json-body";
 
 function cvPath() {
   return path.join(userRoot(), "cv.md");
 }
 
-const MAX_CV_BYTES = 200_000;
-
 export async function GET() {
   try {
     return NextResponse.json({ content: fs.readFileSync(cvPath(), "utf8"), exists: true });
-  } catch {
-    return NextResponse.json({ content: "", exists: false });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return NextResponse.json({ content: "", exists: false });
+    return NextResponse.json({ error: "Couldn't read cv.md." }, { status: 500 });
+  }
+}
+
+function readCv(): { exists: boolean; content: string } {
+  try {
+    return { exists: true, content: fs.readFileSync(cvPath(), "utf8") };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { exists: false, content: "" };
+    throw err;
   }
 }
 
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ content?: string }>(req);
+  const body = await readJsonObject<{ content?: string; backup?: boolean; expected?: { content?: string; exists?: boolean } }>(req);
   if (!body) return NextResponse.json({ error: "bad json" }, { status: 400 });
-  if (typeof body.content !== "string") {
-    return NextResponse.json({ error: "content required" }, { status: 400 });
-  }
-  if (Buffer.byteLength(body.content, "utf8") > MAX_CV_BYTES) {
-    return NextResponse.json({ error: "CV is too large (over 200KB)" }, { status: 413 });
-  }
-  // DATA_CONTRACT: cv.md is user-layer and gitignored (no git recovery). Never
-  // blind-overwrite — snapshot the prior CV to a .bak first, write atomically.
   try {
-    const bak = await withFileLock(cvPath(), () => atomicWriteWithBackup(cvPath(), body.content as string));
+    // Read, compare and write under one lock, or two tabs saving at once both
+    // pass the expected-content check and the second silently wins.
+    const result = await withFileLock(cvPath(), () => {
+      const decision = decideCvWrite(readCv(), body);
+      if (!decision.ok) return decision;
+      if (decision.backup) return { ok: true as const, bak: atomicWriteWithBackup(cvPath(), body.content as string) };
+      atomicWrite(cvPath(), body.content as string);
+      return { ok: true as const, bak: null };
+    });
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    const bak = result.bak;
     return NextResponse.json({ ok: true, backedUp: !!bak });
   } catch (error) {
     if (error instanceof FileBusyError) return NextResponse.json({ error: error.message }, { status: 409 });

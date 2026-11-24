@@ -37,6 +37,7 @@ const STYLE = `
 .co-pulse{animation:co-pulse 1.6s ease-in-out infinite}
 @keyframes co-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.co-mdrawer,.co-mdrawer:not(.open),.co-mscrim{transition:none}.co-pulse{animation:none}}
+@media print{.co-mnav,.co-mscrim,.co-mdrawer{display:none}}
 `;
 
 const FOCUSABLE = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -87,6 +88,17 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
       if (opener?.isConnected) opener.focus();
     };
   }, [open]);
+
+  // md:hidden conceals the drawer on desktop but leaves `open` set, so the
+  // scroll lock above would stay after a resize. Close when the desktop layout applies.
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setOpen(false);
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   // Swipe-right-to-close.
   const drag = useRef({ x0: 0, dx: 0, active: false });
@@ -188,7 +200,6 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
           <ProfilePicker />
           <UsageMeter />
           <ThemeToggle className="w-full" />
-          <p className={`${instrumentSerif.className} text-sm text-faint`}>local-first · v0</p>
         </div>
       </aside>
     </>

@@ -1,10 +1,10 @@
-import path from "node:path";
-import { careerOpsRoot, userRoot } from "@/lib/career-ops";
+import { codeFile, userRoot } from "@/lib/career-ops";
 import { atomicWriteWithBackup } from "@/lib/core/safe-write";
 import { withFileLock } from "@/lib/core/file-lock";
 import { configErrorResponse, loadYamlDoc, setIn, toYaml } from "@/lib/yaml-doc.mjs";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { profileEdits, profilePatchError } from "@/lib/profile-patch.mjs";
+import { firstProfileText } from "@/lib/profile-yaml-edit.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 // Merge-safe writer for config/profile.yml (a USER-LAYER file — DATA_CONTRACT:
 // never clobber the user's archetypes/narrative/proof-points). Only the fields
 // in the patch change, and the user's comments stay; a missing file is seeded
-// from config/profile.example.yml. Callers: the assistant's confirm-gated
+// from config/profile.example.yml, minus the person it describes. Callers: the assistant's confirm-gated
 // setProfile, and the Home page's preferences.
 
 export async function POST(req: Request) {
@@ -33,8 +33,8 @@ export async function POST(req: Request) {
   const file = getProfilePath(userRoot());
   try {
     return await withFileLock(file, () => {
-      const template = path.join(careerOpsRoot(), "config", "profile.example.yml");
-      const { doc, src, seeded } = loadYamlDoc(file, template, "config/profile.yml");
+      const template = codeFile("config", "profile.example.yml");
+      const { doc, src, seeded } = loadYamlDoc(file, template, "config/profile.yml", firstProfileText);
       for (const [keys, value] of edits) setIn(doc, keys, value);
       atomicWriteWithBackup(file, toYaml(doc, src));
       return Response.json({ ok: true, seeded });

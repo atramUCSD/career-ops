@@ -247,7 +247,11 @@ function batchHarness({ root, workerExitCode = 0, workerWrites = true, scripts =
     const script = path.basename(String(args[0])).replace(/\.mjs$/, "");
     calls.scripts.push([script, ...args.slice(1)]);
     const spec = scripts[script] ?? {};
-    return fakeChild({ stdoutLines: spec.stdoutLines ?? [], exitCode: spec.exitCode ?? 0 });
+    // A render now counts as delivered only when the final PDF actually changes on disk.
+    const body = script === "generate-pdf" && (spec.exitCode ?? 0) === 0
+      ? () => { fs.mkdirSync(path.dirname(String(args[2])), { recursive: true }); fs.writeFileSync(String(args[2]), "%PDF"); }
+      : null;
+    return fakeChild({ stdoutLines: spec.stdoutLines ?? [], exitCode: spec.exitCode ?? 0, body });
   };
   const spawnWorker = (bin, args) => {
     const prompt = args[args.indexOf("-p") + 1];

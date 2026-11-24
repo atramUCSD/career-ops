@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Check, AlertTriangle, Loader2, Trash2 } from "lucide-react";
+import { Check, AlertTriangle, Loader2, Trash2, CirclePause } from "lucide-react";
 import { useJobs } from "@/components/jobs/job-store";
+import { evaluationGateForJob, jobStateLabel } from "@/lib/job-gate.mjs";
 import { pillTone } from "@/components/jobs/worker-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ export default function JobsHistory() {
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface/40">
           {jobs.map((j) => {
             const tone = pillTone(j);
+            const gate = evaluationGateForJob(j);
             return (
               <li key={j.id}>
                 <Link
@@ -50,6 +52,8 @@ export default function JobsHistory() {
                 >
                   {j.status === "running" ? (
                     <Loader2 aria-hidden className="size-4 shrink-0 motion-safe:animate-spin text-brand" />
+                  ) : gate || j.status === "gated" ? (
+                    <CirclePause aria-hidden className="size-4 shrink-0 text-warn" />
                   ) : j.status === "error" ? (
                     <AlertTriangle aria-hidden className="size-4 shrink-0 text-bad-text" />
                   ) : (
@@ -61,12 +65,12 @@ export default function JobsHistory() {
                       <div className="truncate text-xs text-muted">{j.result?.summary || j.subtitle}</div>
                     )}
                   </div>
-                  {j.result?.score != null && (
+                  {j.status === "done" && j.result?.score != null && (
                     <Badge tone={tone} className="shrink-0">
                       {j.result.score}/5
                     </Badge>
                   )}
-                  <span className="shrink-0 text-xs capitalize text-faint max-sm:sr-only">{j.status}</span>
+                  <span className="shrink-0 text-xs capitalize text-faint max-sm:sr-only">{jobStateLabel(j)}</span>
                 </Link>
               </li>
             );

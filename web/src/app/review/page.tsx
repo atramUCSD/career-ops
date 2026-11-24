@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { careerOpsRoot, findReportFile, readApplications, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
+import { findReportFile, readApplications, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
 import { panelRunsByReport, type PanelRun } from "@/lib/core/hiring-panel";
 import { matchClaims, reviewDelta } from "@/lib/review-diff.mjs";
 import { ReviewQueue, type ReviewItem } from "./review-queue";
@@ -25,7 +26,7 @@ async function uncertainClaims(): Promise<Claim[]> {
     const root = userRoot();
     const args = [script, "--story-bank", path.join(root, "interview-prep", "story-bank.md"), "--cv", path.join(root, "cv.md")];
     const { stdout } = await execFileAsync(process.execPath, args, {
-      cwd: careerOpsRoot(),
+      cwd: resolveCodeRoot(process.cwd(), process.env),
       env: await spawnEnv(),
       timeout: 15_000,
       windowsHide: true,

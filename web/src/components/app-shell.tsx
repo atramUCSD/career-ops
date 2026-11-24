@@ -10,6 +10,7 @@ import { MobileNav } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BackToTop } from "@/components/back-to-top";
 import { AmbientGlow } from "@/components/hero-glow";
+import { CommandPalette } from "@/components/command-palette";
 import { JobsProvider } from "@/components/jobs/job-store";
 import { PipelineProvider } from "@/components/pipeline/pipeline-provider";
 import { ApplyProvider } from "@/components/apply/apply-provider";
@@ -35,18 +36,25 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
       <PipelineProvider>
       <ApplyProvider>
       <ExploreProvider>
+      <a
+        href="#main-content"
+        className="sr-only rounded-md bg-brand text-sm font-medium text-brand-foreground focus:not-sr-only focus:fixed focus:px-3 focus:py-2 focus:left-3 focus:top-3 focus:z-[100] focus-ring"
+      >
+        Skip to content
+      </a>
       <AmbientGlow />
       <MobileNav followupsEnabled={followupsEnabled} />
       {/* md: only. Under md the sticky MobileNav sits above this box, so a
           full-height min made every short page scroll by the header height. */}
       <div className="flex md:min-h-screen">
-        <aside className="glass sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-0! border-r! p-4 md:flex">
+        <aside className="glass sticky top-0 hidden print:hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-0! border-r! p-4 md:flex">
           <Link href="/" className="mb-8 flex items-center gap-2.5 rounded-md px-1 focus-ring-inset">
             <CoMark size={32} />
             <span className={`${instrumentSerif.className} relative -top-px text-2xl font-normal tracking-tight text-landing`}>
               career-ops
             </span>
           </Link>
+          <CommandPalette followupsEnabled={followupsEnabled} />
           <nav className="flex flex-col gap-1">
             {visibleNavItems(followupsEnabled).map(({ href, label, icon: Icon, chip }) => {
               const active = isActivePath(href, pathname);
@@ -88,14 +96,15 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
             <UsageMeter />
             <ThemeToggle className="w-full" />
             <BetaBanner rail />
-            <p className={`${instrumentSerif.className} px-1 text-sm text-faint`}>local-first · v0</p>
           </div>
         </aside>
-        <main className="flex-1 overflow-x-hidden md:pb-16">{children}</main>
-        <AssistantConsole />
-        <BackToTop />
-        <FirstScoreView />
-        <BetaBanner />
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-x-hidden focus:outline-none md:pb-16">{children}</main>
+        <div className="print:hidden">
+          <AssistantConsole />
+          <BackToTop />
+          <FirstScoreView />
+          <BetaBanner />
+        </div>
       </div>
       </ExploreProvider>
       </ApplyProvider>
