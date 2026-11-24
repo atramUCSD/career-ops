@@ -49,9 +49,10 @@ const OPTS = { lineWidth: 0, flowCollectionPadding: false };
  * @param {string} file
  * @param {string} templateFile
  * @param {string} [label] how the file is named in errors, e.g. "config/profile.yml"
+ * @param {(template: string) => string} [seedText] rewrites the template text before it seeds a new file
  * @returns {{ doc: YAML.Document, src: string, seeded: boolean }}
  */
-export function loadYamlDoc(file, templateFile, label = path.basename(file)) {
+export function loadYamlDoc(file, templateFile, label = path.basename(file), seedText = (t) => t) {
   let src;
   let seeded = false;
   try {
@@ -60,7 +61,7 @@ export function loadYamlDoc(file, templateFile, label = path.basename(file)) {
     if (error?.code !== "ENOENT") throw new ConfigError(`could not read ${label}`, "read-failed", error);
     seeded = true;
     try {
-      src = fs.readFileSync(templateFile, "utf8");
+      src = seedText(fs.readFileSync(templateFile, "utf8"));
     } catch (templateError) {
       throw new ConfigError(`could not read the template for ${label}`, "read-failed", templateError);
     }

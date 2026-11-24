@@ -11,7 +11,8 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { careerOpsRoot, readApplications, rootScript, spawnEnv } from "@/lib/career-ops";
+import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
+import { readApplications, rootScript, spawnEnv } from "@/lib/career-ops";
 import { canonicalizeStatus } from "@/lib/core/states";
 import { clientErrorMessage, parseCliJson, trackerRowArg } from "@/lib/status-cli.mjs";
 import { boundedLockWaitEnv, CORE_SCRIPT_TIMEOUT_MS } from "@/lib/prepare-fanout.mjs";
@@ -34,7 +35,7 @@ async function runSetStatus(args: string[]): Promise<CliResult> {
       process.execPath,
       [rootScript("set-status"), ...args],
       {
-        cwd: careerOpsRoot(),
+        cwd: resolveCodeRoot(process.cwd(), process.env),
         timeout: CORE_SCRIPT_TIMEOUT_MS,
         env,
         windowsHide: true,
