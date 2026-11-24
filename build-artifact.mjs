@@ -417,7 +417,13 @@ export function buildModel({ root = ROOT, now = new Date(), profileRoot = null, 
     const location = r.location || jdFacts.get(r.url)?.location || '';
     // The pipeline row wins; scan-history backfills the 20% with no posted date.
     const posted = r.posted || h?.posted?.slice(0, 10) || null;
-    const age = posted ? Math.round((today - new Date(posted + 'T00:00:00Z')) / 864e5) : null;
+    // Age runs from the earlier of the posted date and the scanner's first
+    // sighting, so an ATS that bumps a stale posting's date can't make it read
+    // fresh. With no posted date the row stays unknown: first_seen alone says
+    // only when we started scanning that board.
+    const seen = h?.seen?.slice(0, 10) || '';
+    const since = posted && seen && seen < posted ? seen : posted;
+    const age = since ? Math.round((today - new Date(since + 'T00:00:00Z')) / 864e5) : null;
     const app = apps.byKey.get(`${r.company}|${r.title}`.toLowerCase());
     return {
       u: r.url,
