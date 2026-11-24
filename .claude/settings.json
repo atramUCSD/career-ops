@@ -12,5 +12,33 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "allow": [
+      "PowerShell(Get-ChildItem *)",
+      "PowerShell(Get-NetTCPConnection *)",
+      "PowerShell(Get-Content *)",
+      "PowerShell(Get-CimInstance *)",
+      "PowerShell(Get-Process *)",
+      "PowerShell(Get-Item *)",
+      "PowerShell(Test-Path *)",
+      "PowerShell(Select-String *)",
+      "PowerShell(Get-ScheduledTask *)",
+      "PowerShell(Get-ScheduledTaskInfo *)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run lint)",
+      "Bash(npm run verify)",
+      "Bash(claude mcp list)",
+      "Bash(claude mcp get *)",
+      "mcp__figma__get_screenshot",
+      "mcp__figma__get_metadata",
+      "mcp__palantir-mcp__search_tools",
+      "mcp__palantir-mcp__view_foundry_object_type",
+      "mcp__claude_ai_Claude_Docs__read",
+      "mcp__claude_ai_Claude_Docs__guide",
+      "mcp__alan-mcp-testing__get-object-type-details",
+      "mcp__alan-mcp-testing__list-object-types",
+      "mcp__chrome-devtools__performance_analyze_insight"
+    ]
   }
 }
