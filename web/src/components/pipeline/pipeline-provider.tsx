@@ -5,8 +5,8 @@ import type { Application, InboxJob } from "@/lib/career-ops";
 
 // A thin client mirror of the pipeline so BOTH the pages and the assistant
 // console (a different subtree) can read inbox/applications. Hydrated once from
-// /api/pipeline; refetches on window focus and on demand (refetch()) so the
-// snapshot doesn't go stale after a status writeback or a new scan.
+// /api/pipeline; refetches on demand (refetch()) after a status writeback or a
+// new scan. No focus refetch: each one re-read the whole inbox.
 type Snapshot = {
   inbox: InboxJob[];
   applications: Application[];
@@ -41,12 +41,6 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refetch();
-  }, [refetch]);
-
-  useEffect(() => {
-    const onFocus = () => refetch();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
   }, [refetch]);
 
   return (

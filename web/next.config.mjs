@@ -10,6 +10,10 @@ const nextConfig = {
   // Turbopack's postcss workers into an unbounded respawn loop that exhausts
   // all RAM (vercel/next.js#92978) — pin the root to this app.
   turbopack: { root: import.meta.dirname },
+  // Next 16.4 defaults agentUpgrade to "security": under a detected coding agent
+  // (the runner, Claude sessions) `next build`/`next start` exit 1 on first run
+  // to show an upgrade notice, which left the logon-started dashboard down.
+  experimental: { agentUpgrade: false },
   // Allow a throwaway build dir (e.g. BUILD_DIST=.next-prod) so a production
   // `next build` can run without clobbering a live `next dev` .next.
   ...(process.env.BUILD_DIST ? { distDir: process.env.BUILD_DIST } : {}),

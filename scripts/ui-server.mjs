@@ -7,6 +7,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { walkTree } from "../lib/walk-tree.mjs";
 import { getCareerOpsRoot } from "../path-resolver.mjs";
 import { isWildcardAddress, planNextRun } from "../web/src/lib/bind-host.mjs";
 
@@ -43,6 +44,7 @@ const args = process.argv.slice(2);
 let port = 3000;
 let host = "127.0.0.1";
 let autoOpen = true;
+let prod = false;
 
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
@@ -84,18 +86,22 @@ for (let i = 0; i < args.length; i++) {
     host = val;
   } else if (arg === "--no-open" || arg === "--noopen") {
     autoOpen = false;
+  } else if (arg === "--prod") {
+    prod = true;
   } else if (arg === "--help" || arg === "-h") {
     console.log("Usage: npm run ui [options]");
     console.log("Options:");
     console.log("  --port=<num>    Port to listen on (default: 3000)");
     console.log("  --host=<addr>   Host interface to bind to (default: 127.0.0.1)");
     console.log("  --no-open       Do not open the browser automatically");
+    console.log("  --prod          Serve a production build, rebuilding first when web/ changed");
     process.exit(0);
   }
 }
 
+let nextManifest;
 try {
-  createRequire(path.join(webDir, "package.json")).resolve("next/package.json");
+  nextManifest = createRequire(path.join(webDir, "package.json")).resolve("next/package.json");
 } catch (err) {
   if (err.code !== "MODULE_NOT_FOUND") throw err;
   console.error("\x1b[31mError:\x1b[0m Web UI dependencies are not installed (next was not found from web/).");
@@ -112,9 +118,50 @@ console.log("\x1b[1m\x1b[36m====================================================
 const dataRoot = getCareerOpsRoot();
 console.log("\x1b[32m✓\x1b[0m Data root resolved: " + dataRoot);
 
+// next start serves whatever the dist dir holds, so after an update that touched
+// web/ it would serve the old code. Compared by mtime: a checkout or an edit
+// always bumps it, and a needless rebuild costs a minute, never correctness.
+function buildIsStale() {
+  let built;
+  try {
+    built = fs.statSync(path.join(webDir, process.env.BUILD_DIST || ".next", "BUILD_ID")).mtimeMs;
+  } catch {
+    return true;
+  }
+  const inputs = [
+    ...walkTree(path.join(webDir, "src")),
+    ...["package.json", "package-lock.json", "next.config.mjs", "tsconfig.json", "postcss.config.mjs"].map((f) => path.join(webDir, f)),
+  ];
+  return inputs.some((f) => {
+    try {
+      return fs.statSync(f).mtimeMs > built;
+    } catch {
+      return false;
+    }
+  });
+}
+
+if (prod && buildIsStale()) {
+  console.log("Building the web UI for production (only after web/ changes)...");
+  const nextEntry = path.join(path.dirname(nextManifest), JSON.parse(fs.readFileSync(nextManifest, "utf8")).bin.next);
+  const build = spawnSync(process.execPath, [nextEntry, "build"], {
+    cwd: webDir,
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+    stdio: "inherit",
+  });
+  // A failed build must not leave the dashboard down: dev mode is slow but
+  // serves the current source. Next 16.4.1 also exits 1 once on an advisory
+  // notice after a complete build.
+  if (build.status !== 0) {
+    console.error(`\x1b[33mWarning:\x1b[0m next build failed${build.error ? `: ${build.error.message}` : ` with code ${build.status}`}; serving with next dev instead.`);
+    prod = false;
+  }
+}
+const nextCommand = prod ? "start" : "dev";
+
 // Plan Next.js run and resolve bind host from CAREER_OPS_WEB_ALLOWED_HOSTS
 const plan = planNextRun({
-  command: "dev",
+  command: nextCommand,
   extra: host !== "127.0.0.1" ? ["-H", host, "-p", String(port)] : ["-p", String(port)],
   envValue: process.env.CAREER_OPS_WEB_ALLOWED_HOSTS,
 });
@@ -200,7 +247,7 @@ const childEnv = {
 // Spawn Next.js server directly via node executable (no shell parsing, avoiding shell escaping issues)
 const isWindows = process.platform === "win32";
 const serverScript = path.join(webDir, "server.mjs");
-const serverArgs = [serverScript, "dev", "-p", String(port)];
+const serverArgs = [serverScript, nextCommand, "-p", String(port)];
 if (bindHost !== "127.0.0.1") {
   serverArgs.push("-H", bindHost);
 }

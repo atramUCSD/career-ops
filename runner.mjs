@@ -295,7 +295,7 @@ function startWeb(root) {
   // would open a visible one. start /b runs ui-server as cmd's child instead:
   // outside the job (grandchildren break away silently) and on the launcher's
   // hidden console.
-  spawn('cmd.exe', ['/d', '/c', 'start', '""', '/b', `"${process.execPath}"`, 'scripts/ui-server.mjs', '--no-open'],
+  spawn('cmd.exe', ['/d', '/c', 'start', '""', '/b', `"${process.execPath}"`, 'scripts/ui-server.mjs', '--no-open', '--prod'],
     { cwd: root, stdio: ['ignore', out, out], windowsHide: true, windowsVerbatimArguments: true }).unref();
   return true;
 }
@@ -308,13 +308,13 @@ const openTarget = target => spawnSync('explorer.exe', [target]); // explorer ex
  * is written every time and opened too when a chain's latest run failed, or
  * alone when the dashboard never came up.
  */
-export async function home({ root = ROOT, probe = answers, start = startWeb, open = openTarget, wait = 120_000, data = statusData(root) } = {}) {
+export async function home({ root = ROOT, probe = answers, start = startWeb, open = openTarget, wait = 300_000, data = statusData(root) } = {}) {
   const out = join(root, 'output', 'status.html');
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, renderStatus(data));
   let up = await probe(WEB);
-  // ponytail: next dev, so the first visit to each page compiles it; a
-  // production build would be lighter but needs a rebuild after every update.
+  // A production server, so no page compiles on first visit. After an update
+  // that touched web/, ui-server rebuilds first (about 2.5 min), hence the wait.
   if (!up && start(root)) {
     for (const end = Date.now() + wait; !up && Date.now() < end;) {
       await sleep(1000);
