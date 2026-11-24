@@ -13,6 +13,7 @@ import { parseStatusLog } from "@/lib/pipeline-sankey.mjs";
 // tracker-table.mjs: so `node --test` can exercise the real parser.
 import { parseInbox, splitLines } from "@/lib/pipeline-table.mjs";
 import { reconcileInbox } from "@/lib/inbox-pending.mjs";
+import { readParsed } from "@/lib/stat-cache.mjs";
 // One definition of the `{n}-RESERVED.md` convention, shared with
 // run-cli-support.mjs — see report-files.mjs for why it lives there.
 import { isReservedReportFile } from "@/lib/report-files.mjs";
@@ -230,22 +231,15 @@ export function trackerCanDelete(): boolean {
   }
 }
 
-function read(rel: string): string | null {
-  try {
-    return fs.readFileSync(path.join(userRoot(), rel), "utf8");
-  } catch {
-    return null;
-  }
-}
-
 export type InboxJob = { url: string; company: string; role: string; location?: string; compensation?: string; done: boolean; postedAt?: string };
 
 /** Parse data/pipeline.md. The row grammar and its labeled-segment handling
- *  live in pipeline-table.mjs — see there for the column rules (#1015, #1017). */
+ *  live in pipeline-table.mjs — see there for the column rules (#1015, #1017).
+ *  The parse is cached by stat; reconciliation against the tracker is not,
+ *  because applications.md changes independently. */
 export function readInbox(applications: Pick<Application, "url">[] = readApplications()): InboxJob[] {
-  const md = read("data/pipeline.md");
-  if (!md) return [];
-  return reconcileInbox(parseInbox(md), applications);
+  const parsed = readParsed(path.join(userRoot(), "data/pipeline.md"), parseInbox);
+  return parsed ? reconcileInbox(parsed, applications) : [];
 }
 
 /**
@@ -256,10 +250,12 @@ export function readInbox(applications: Pick<Application, "url">[] = readApplica
  * Tolerant by construction: no file → empty map (freshness facet just hides);
  * a malformed row is skipped, never thrown (missing ≠ corrupt).
  */
-export function readScanDates(): Map<string, string> {
-  const tsv = read("data/scan-history.tsv");
+export function readScanDates(): ReadonlyMap<string, string> {
+  return readParsed(path.join(userRoot(), "data/scan-history.tsv"), parseScanDates) ?? new Map();
+}
+
+function parseScanDates(tsv: string): Map<string, string> {
   const dates = new Map<string, string>();
-  if (!tsv) return dates;
   const lines = splitLines(tsv);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];

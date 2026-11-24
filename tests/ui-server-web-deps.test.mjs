@@ -17,6 +17,8 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const COPIED = [
   'scripts/ui-server.mjs',
+  'lib/walk-tree.mjs',
+  'lib/scratch-dirs.mjs',
   'path-resolver.mjs',
   'web/src/lib/bind-host.mjs',
   'web/src/lib/origin-guard.mjs',
