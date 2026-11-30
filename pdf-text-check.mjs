@@ -90,12 +90,17 @@ export function checkPdfText(pdfText, sourceText = '') {
 
 if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
+  const usage = 'Usage: node pdf-text-check.mjs <cv.pdf> [--source <cv.html>] [--json]';
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
   const json = args.includes('--json');
   const si = args.indexOf('--source');
   const sourcePath = si >= 0 ? args[si + 1] : null;
   const pdfPath = args.find((a, i) => !a.startsWith('--') && (si < 0 || i !== si + 1));
   if (!pdfPath || (si >= 0 && !sourcePath)) {
-    console.error('Usage: node pdf-text-check.mjs <cv.pdf> [--source <cv.html>] [--json]');
+    console.error(usage);
     process.exit(2);
   }
   const extractor = detectPdfExtractor();
