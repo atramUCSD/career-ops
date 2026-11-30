@@ -36,6 +36,7 @@ import { greenhouseEmbed } from './liveness-api.mjs';
 import { LIVENESS_CONTEXT_OPTIONS } from './liveness-browser.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { fetchJdViaKnownApi } from './browser-extract.mjs';
+import { htmlToText } from './providers/_html-to-text.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { flagValue, hasFlag, safeIntFlag, validateFlags } from './lib/cli-flags.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
@@ -59,20 +60,9 @@ const hash = url => createHash('sha1').update(url).digest('hex');
 
 // ---------------------------------------------------------------- extraction
 
-export function stripHtml(html) {
-  return String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|li|div|h\d|tr)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '- ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;|&apos;/g, "'")
-    .replace(/&quot;|&ldquo;|&rdquo;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&#43;/g, '+').replace(/&[a-z]+;/gi, ' ')
-    .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
+// The shared provider pipeline, uncapped: the whole description is cached and
+// read, not a scan-sized excerpt.
+const stripHtml = html => htmlToText(html, { cap: Infinity });
 
 /**
  * Hat detection. A hat fires on >= 2 DISTINCT signal terms from its class —
