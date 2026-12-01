@@ -138,7 +138,8 @@ from `CAREER_OPS_ROOT`; set `CAREER_OPS_CODE_ROOT` when the app runs outside it.
 Every route but build assets is gated by the same-origin + loopback guard in
 `src/lib/origin-guard.mjs`. Two opt-ins widen it, both unset by default:
 `CAREER_OPS_WEB_ALLOWED_HOSTS` names extra non-loopback hosts the dashboard may
-answer on, and `CAREER_OPS_ALLOWED_ORIGINS` names origins allowed to call the
+answer on (it also widens the bind; `CAREER_OPS_PROXY_HOSTS` does the same for
+the guard alone, see [Tailscale Serve](#reaching-it-from-your-other-devices-tailscale-serve)), and `CAREER_OPS_ALLOWED_ORIGINS` names origins allowed to call the
 API from outside the app — a comma- or space-separated list, no trailing slash.
 The second is what a local companion client needs: a browser extension calls
 from a `chrome-extension://` origin, which Fetch Metadata always reports as
@@ -197,6 +198,35 @@ named. If you want loopback too, name a loopback host alongside
 exposure deliberately. Anything else — a hostname, which needs a resolver the
 launcher does not have, or two addresses, which cannot share a socket — binds
 `0.0.0.0`. The startup line says which of these happened.
+
+### Reaching it from your other devices (Tailscale Serve)
+
+To open the dashboard from a phone or another laptop without opening the port,
+put [Tailscale](https://tailscale.com) on each device and run, once, on the
+machine that hosts the dashboard:
+
+```bash
+tailscale serve --bg 3000
+```
+
+Serve terminates HTTPS on `https://<machine>.<tailnet>.ts.net` with a
+certificate it provisions, and proxies to `127.0.0.1:3000` over loopback. The
+socket stays on loopback and `CAREER_OPS_WEB_ALLOWED_HOSTS` stays unset. Serve
+keeps the original `Host` header, so the guard would refuse it; the launcher
+fixes that at startup by asking `tailscale status --json` for this machine's
+MagicDNS name and passing it to the guard alone in `CAREER_OPS_PROXY_HOSTS`. The
+startup line says `also answering as <name>` when it found one. If Tailscale is
+installed or logged in after the dashboard starts, restart the dashboard.
+
+`CAREER_OPS_PROXY_HOSTS` can also be set by hand, to name hosts another reverse
+proxy on this machine forwards with their own `Host`. Any value you set,
+including an empty one, replaces detection; set it empty to turn detection off.
+It never reaches the bind: a proxy that connects over loopback needs no open
+socket.
+
+Only devices in your tailnet can resolve and reach that name. Do not use
+`tailscale funnel` for the dashboard: Funnel publishes the same name to the
+whole internet, and the guard cannot tell those visitors from yours.
 
 Naming only loopback (`localhost`, `127.0.0.1`, `::1`) is not an opt-in and
 changes nothing — the guard already answers for those, so widening the socket
