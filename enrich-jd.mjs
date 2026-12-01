@@ -53,7 +53,7 @@ const STALL_MS = 180_000;
 
 export const FACT_COLUMNS = [
   'url', 'ok', 'yoe', 'degree', 'clearance', 'sector',
-  'comp_low', 'comp_high', 'remote', 'hats', 'frameworks', 'fetched', 'location',
+  'comp_low', 'comp_high', 'remote', 'hats', 'frameworks', 'fetched', 'location', 'travel',
 ];
 
 const hash = url => createHash('sha1').update(url).digest('hex');
@@ -291,6 +291,23 @@ export function remoteIn(text) {
   return '';
 }
 
+/**
+ * The largest travel share a description states, in percent. A sentence that
+ * says "no travel" reads 0 and "minimal travel" with no number reads 10; a
+ * description that never mentions travel reads null. Scoped to sentences that
+ * name travel so a 401(k) match elsewhere is never read as a travel share.
+ */
+export function travelIn(text) {
+  let max = null;
+  for (const s of String(text || '').split(/[.\n;•]/)) {
+    if (!/travel/i.test(s)) continue;
+    for (const m of s.matchAll(/(\d{1,3})\s*%/g)) if (Number(m[1]) <= 100) max = Math.max(max ?? 0, Number(m[1]));
+    if (max === null && /\bno travel|travel (?:is )?not required/i.test(s)) max = 0;
+    if (max === null && /\b(?:minimal|occasional|limited|infrequent|light|rare)\s+travel/i.test(s)) max = 10;
+  }
+  return max;
+}
+
 /** Reduce one description to the facts the scorer consumes. */
 export function extractFacts(text, title = '') {
   const branches = yoeBranches(text);
@@ -303,6 +320,7 @@ export function extractFacts(text, title = '') {
     comp_low: comp.low,
     comp_high: comp.high,
     remote: remoteIn(text),
+    travel: travelIn(text),
     hats: hatsIn(text),
     frameworks: frameworksIn(text, title),
   };
@@ -567,9 +585,11 @@ async function main() {
       comp_low: f.comp_low ?? '',
       comp_high: f.comp_high ?? '',
       remote: f.remote ?? '',
+      travel: f.travel ?? '',
       hats: (f.hats || []).join(','),
       frameworks: (f.frameworks || []).join(','),
-      fetched: today,
+      // A reparse is not a fetch, so it keeps the staleness clock where it was.
+      fetched: (reparse && facts.get(r.url)?.fetched) || today,
       // Only ever set by the browser pass — the fetch path never sees a
       // rendered page. The pipeline row's own location still wins downstream.
       location: location || facts.get(r.url)?.location || '',
@@ -597,12 +617,14 @@ async function main() {
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
       const file = join(CACHE, `${hash(r.url)}.txt`);
-      let text = !refresh && !isStale(r.url) && existsSync(file) ? readFileSync(file, 'utf-8') : '';
+      // --reparse reads the cache however old it is. A row with no cached text
+      // keeps the facts it already has: recording it would overwrite them with ok=0.
+      let text = (reparse || (!refresh && !isStale(r.url))) && existsSync(file) ? readFileSync(file, 'utf-8') : '';
       if (!text && !reparse) {
         text = await fetchJd(r.url);
         if (text) writeFileAtomic(file, text);
       }
-      record(r, text);
+      if (text || !reparse || !facts.has(r.url)) record(r, text);
       progress();
       if (text) ok++;
       if (++done % 25 === 0) { writeFacts(facts); process.stderr.write(`${done}/${todo.length}\n`); }
@@ -680,6 +702,11 @@ function selfTest() {
     'a facilitation workshop is not a Foundry build term');
 
   assert(frameworksIn('experience with ServiceNow ITSM').includes('servicenow'), 'servicenow');
+  assert(travelIn('Travel up to 25% to customer sites. We match 401(k) at 4%.') === 25, 'travel share, not the 401(k) match');
+  assert(travelIn('Travel: 10-20% domestic.') === 20, 'a range reads its top');
+  assert(travelIn('This role requires no travel.') === 0, 'no travel');
+  assert(travelIn('Occasional travel to Austin HQ.') === 10, 'minimal travel with no number');
+  assert(travelIn('Hybrid, three days in office.') === null, 'silent on travel');
   assert(!frameworksIn('nothing here', 'AI Developer (Azure AI Foundry)').includes('foundry'), 'Azure AI Foundry is not Palantir');
   assert(frameworksIn('nothing here', 'Palantir Foundry Developer').includes('foundry'), 'Palantir Foundry in the title');
   assert(frameworksIn('x'.repeat(900) + ' we sync Salesforce into the warehouse').length === 0,

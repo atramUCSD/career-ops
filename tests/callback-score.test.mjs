@@ -117,10 +117,11 @@ assert.equal(byTitle('Front End Engineer, TS/SCI with Polygraph').score, 0);
 assert.match(byTitle('Front End Engineer, TS/SCI with Polygraph').gate, /TS\/SCI/);
 
 // A profile without scoring.hats is not floored by the hats it never asked for:
-// a read, hat-less description scores on the title family, same as unread.
+// a read, hat-less description scores on the title family. Unread scores the
+// same family but is capped below strong (2026-11-30).
 const noHats = { ...profile, scoring: undefined };
 const plain = f => buildScorer({ profile: noHats, lanes: [], rows: [row], history: [], facts: f })(row);
-assert.equal(plain(facts({ hats: '' })).score, plain(new Map()).score);
+assert.equal(plain(new Map()).score, Math.min(41, plain(facts({ hats: '' })).score));
 assert.ok(plain(facts({ hats: '' })).signals.some(s => s.id === 'family'));
 assert.ok(!plain(facts({ hats: '' })).signals.some(s => s.id === 'hats'));
 assert.equal(plain(facts({ clearance: 'ts_sci' })).score, 0, 'gates still read the description');
@@ -154,7 +155,49 @@ assert.equal(nb(facts({ clearance: 'ts_sci' })).score, 0);
 assert.ok(!nb(facts({ clearance: 'secret', sector: 'gov', frameworks: 'foundry', degree: 'master' })).signals
   .some(s => ['clearance', 'sector', 'framework', 'degree', 'pool'].includes(s.id)), 'no bonuses or penalties it never asked for');
 
+// 2026-11-30 filter rules.
+// No description read: never strong, however good the title.
+{
+  const s = score(new Map());
+  assert.ok(s.score <= 41 && s.band !== 'strong' && s.band !== 'premier', `unread row scored ${s.score} ${s.band}`);
+}
+// Reposts bite from the third URL, harder from the fifth; two URLs is a normal re-list.
+{
+  const hist = n => Array.from({ length: n }, (_, i) => ({ url: `${URL}?v=${i}`, company: row.c, title: row.t }));
+  const at = n => buildScorer({ profile, lanes: [], rows: [row], history: hist(n), facts: facts({ hats: 'designer,developer', comp_high: '160000' }) })(row);
+  const [one, two, three, five] = [1, 2, 3, 5].map(at);
+  assert.equal(two.score, one.score, 'two URLs should not be a repost');
+  assert.ok(three.score < two.score && five.score < three.score, `repost ladder ${one.score}/${three.score}/${five.score}`);
+  assert.ok(three.signals.some(x => x.id === 'repost'));
+}
+// No pay listed: flagged, score unchanged.
+{
+  const paid = score(facts({ hats: 'designer,developer', comp_low: '140000', comp_high: '170000' }));
+  const unpaid = score(facts({ hats: 'designer,developer' }));
+  assert.equal(unpaid.score, paid.score);
+  assert.ok(unpaid.signals.some(x => x.id === 'nopay') && !paid.signals.some(x => x.id === 'nopay'));
+}
+
 // enrich-jd writes what callback-score reads.
 assert.ok(FACT_COLUMNS.includes('hats') && FACT_COLUMNS.includes('yoe') && FACT_COLUMNS.includes('sector'));
+
+
+// Relocations gate unless the description says remote or low travel; an
+// unread relocation gates too, and lifts once enrich-jd reads it.
+{
+  const reloc = { ...profile, scoring: { ...profile.scoring, segments: [
+    { name: 'San Diego', match: 'san diego', pool: 0.96 }, { name: 'Other / relocation', pool: 0.6, gate: true }] } };
+  const at = (f, l = 'Austin, TX') => buildScorer({ profile: reloc, lanes: [], rows: [row], history: [], facts: f })({ ...row, l, seg: 'Other / relocation' });
+  assert.match(at(new Map()).gate, /no description read/);
+  assert.match(at(facts({ hats: 'developer', remote: 'onsite' })).gate, /neither remote nor travel/);
+  assert.match(at(facts({ hats: 'developer', travel: '50' })).gate, /neither remote nor travel/);
+  assert.ok(at(facts({ hats: 'developer', remote: 'remote' })).score > 0, 'remote in the description lifts it');
+  assert.ok(at(facts({ hats: 'developer', travel: '25' })).score > 0, 'travel at 25% lifts it');
+  assert.ok(at(facts({ hats: 'developer', travel: '0' })).score > 0, 'no travel lifts it');
+  assert.equal(at(new Map(), 'San Diego, CA').gate, 'relocation to San Diego, CA, and no description read to show remote or low travel',
+    'the gate follows the segment the row carries, not the location string');
+  const home = buildScorer({ profile: reloc, lanes: [], rows: [row], history: [], facts: new Map() })(row);
+  assert.equal(home.gate, null, 'a preferred segment never gates');
+}
 
 console.log('callback-score tests OK');
