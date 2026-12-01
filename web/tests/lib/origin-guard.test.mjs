@@ -60,6 +60,27 @@ test("parseAllowedHosts returns an empty set for blank/undefined", () => {
   assert.equal(parseAllowedHosts(undefined).size, 0);
 });
 
+test("parseAllowedHosts unions several env values and skips unset ones", () => {
+  const hosts = parseAllowedHosts("dev-box.local", undefined, "PC.Tail1234.ts.net");
+  assert.deepEqual([...hosts].sort(), ["dev-box.local", "pc.tail1234.ts.net"]);
+});
+
+test("a proxy host passes the Host filter that proxy.ts builds from both vars", () => {
+  // Tailscale Serve: Host is the tailnet name, the page is same-origin.
+  const d = checkRequest({
+    secFetchSite: "same-origin",
+    origin: "https://pc.tail1234.ts.net",
+    host: "pc.tail1234.ts.net",
+    allowedHosts: parseAllowedHosts(undefined, "pc.tail1234.ts.net"),
+  });
+  assert.equal(d.ok, true);
+});
+
+test("proxy.ts feeds CAREER_OPS_PROXY_HOSTS to the Host filter", () => {
+  const source = readFileSync(join(WEB_ROOT, "src", "proxy.ts"), "utf8");
+  assert.match(source, /process\.env\.CAREER_OPS_PROXY_HOSTS/);
+});
+
 // The bind decision that reads this module's parseAllowedHosts lives in
 // bind-host.mjs and is covered by tests/lib/bind-host.test.mjs.
 

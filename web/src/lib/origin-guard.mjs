@@ -30,8 +30,12 @@
 //     needs — a browser extension speaks from a chrome-extension:// origin,
 //     which is always "cross-site" to Fetch Metadata and so blocked outright.
 //   Host filter: answer only for loopback OR a host that was opted in via
-//     CAREER_OPS_WEB_ALLOWED_HOSTS. Note the loopback half is unconditional and
-//     is NOT derived from that variable.
+//     CAREER_OPS_WEB_ALLOWED_HOSTS or CAREER_OPS_PROXY_HOSTS. Note the loopback
+//     half is unconditional and is NOT derived from either variable.
+//     CAREER_OPS_PROXY_HOSTS names hosts a reverse proxy on this machine
+//     (Tailscale Serve) forwards to the loopback socket with their own name in
+//     Host. It reaches this filter only, never the bind: the proxy connects over
+//     loopback, so widening the socket for it would expose the port for nothing.
 //
 // Nothing here closes F2, and nothing here can: Host is chosen by the client,
 // so a direct LAN request spelling `Host: localhost` satisfies the filter above.
@@ -106,13 +110,19 @@ export function parseAllowedOrigins(envValue) {
   return out;
 }
 
-/** Parse the opt-in env value ("host1, host2:port host3") into a Set of hosts. */
-export function parseAllowedHosts(envValue) {
+/**
+ * Parse opt-in env values ("host1, host2:port host3") into one Set of hosts.
+ * Takes several so the Host filter can union CAREER_OPS_WEB_ALLOWED_HOSTS with
+ * CAREER_OPS_PROXY_HOSTS while bind-host.mjs passes only the first.
+ */
+export function parseAllowedHosts(...envValues) {
   const out = new Set();
-  if (!envValue) return out;
-  for (const token of String(envValue).split(/[\s,]+/)) {
-    const h = normalizeHost(token);
-    if (h) out.add(h);
+  for (const envValue of envValues) {
+    if (!envValue) continue;
+    for (const token of String(envValue).split(/[\s,]+/)) {
+      const h = normalizeHost(token);
+      if (h) out.add(h);
+    }
   }
   return out;
 }
@@ -139,7 +149,7 @@ export function checkRequest({ secFetchSite, origin, host, allowedHosts, allowed
   const hostAllowed = isLoopbackHost(normalizedHost) || (allowedHosts && allowedHosts.has(normalizedHost));
   if (!hostAllowed) {
     return block(
-      "this host is not allowed; the dashboard serves loopback only unless CAREER_OPS_WEB_ALLOWED_HOSTS opts it in",
+      "this host is not allowed; the dashboard serves loopback only unless CAREER_OPS_WEB_ALLOWED_HOSTS or CAREER_OPS_PROXY_HOSTS opts it in",
     );
   }
 

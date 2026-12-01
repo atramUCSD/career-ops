@@ -13,7 +13,9 @@ import {
 // two-layer rationale (F1 drive-by CSRF, F2 LAN reachability).
 //
 // Opt in to extra hosts (e.g. a trusted LAN box) with a comma/space separated
-// CAREER_OPS_WEB_ALLOWED_HOSTS; unset means loopback only.
+// CAREER_OPS_WEB_ALLOWED_HOSTS; unset means loopback only. Hosts a local
+// reverse proxy forwards (CAREER_OPS_PROXY_HOSTS, which server.mjs fills with
+// the tailnet name) pass the same Host filter without touching the bind.
 //
 // Opt in to extra *origins* the same way with CAREER_OPS_ALLOWED_ORIGINS;
 // unset means none, which is the default and leaves the guard as strict as it
@@ -25,7 +27,10 @@ export function proxy(req: NextRequest) {
     secFetchSite: req.headers.get("sec-fetch-site"),
     origin: req.headers.get("origin"),
     host: req.headers.get("host"),
-    allowedHosts: parseAllowedHosts(process.env.CAREER_OPS_WEB_ALLOWED_HOSTS),
+    allowedHosts: parseAllowedHosts(
+      process.env.CAREER_OPS_WEB_ALLOWED_HOSTS,
+      process.env.CAREER_OPS_PROXY_HOSTS,
+    ),
     allowedOrigins: parseAllowedOrigins(process.env.CAREER_OPS_ALLOWED_ORIGINS),
   });
   if (!decision.ok) {
