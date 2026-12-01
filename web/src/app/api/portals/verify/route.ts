@@ -11,10 +11,11 @@ export const maxDuration = 120;
 // validator the CLI uses. Catches the silent 404s that quietly drop a company
 // from every future scan (= lost offers). We parse its console output; we do NOT
 // reimplement the validation.
-const STATUS: Record<string, "live" | "empty" | "broken" | "skipped"> = {
+const STATUS: Record<string, "live" | "empty" | "broken" | "retry" | "skipped"> = {
   "✅": "live",
   "🟡": "empty",
   "❌": "broken",
+  "⏳": "retry",
   "➖": "skipped",
 };
 
@@ -74,7 +75,7 @@ export async function GET() {
 
   const companies: { name: string; status: string; detail: string }[] = [];
   for (const line of stdout.split("\n")) {
-    const m = line.match(/^\s*(✅|🟡|❌|➖)\s+(.+?)\s+—\s+(.*)$/);
+    const m = line.match(/^\s*(✅|🟡|❌|⏳|➖)\s+(.+?)\s+—\s+(.*)$/);
     if (m) companies.push({ name: m[2].trim(), status: STATUS[m[1]] ?? "unknown", detail: m[3].trim() });
   }
   return Response.json({ available: true, configured: true, companies });

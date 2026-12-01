@@ -19,9 +19,10 @@ const TONE: Record<string, { dot: string; label: string; tone: "good" | "warn" |
   live: { dot: "bg-good", label: "live", tone: "good" },
   empty: { dot: "bg-warn", label: "live · empty", tone: "warn" },
   broken: { dot: "bg-bad", label: "broken", tone: "bad" },
+  retry: { dot: "bg-warn", label: "retry later", tone: "warn" },
   skipped: { dot: "bg-faint", label: "no ATS", tone: "muted" },
 };
-const ORDER: Record<string, number> = { broken: 0, empty: 1, live: 2, skipped: 3 };
+const ORDER: Record<string, number> = { broken: 0, retry: 1, empty: 2, live: 3, skipped: 4 };
 
 export function PortalsView({
   watched,
@@ -58,6 +59,7 @@ export function PortalsView({
 
   const companies = res?.companies ?? [];
   const broken = companies.filter((c) => c.status === "broken");
+  const retry = companies.filter((c) => c.status === "retry");
   const liveN = companies.filter((c) => c.status === "live" || c.status === "empty").length;
   const sorted = [...companies].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9));
 
@@ -100,6 +102,7 @@ export function PortalsView({
           <p className="text-sm text-muted">
             <span className="tabular-nums text-brand-text">{liveN}</span> live ·{" "}
             <span className="tabular-nums text-bad-text">{broken.length}</span> broken ·{" "}
+            {retry.length > 0 && (<><span className="tabular-nums text-warn">{retry.length}</span> rate-limited, retry later ·{" "}</>)}
             <span className="tabular-nums">{companies.length}</span> tracked
           </p>
           {broken.length > 0 && (
