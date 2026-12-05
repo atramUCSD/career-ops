@@ -59,7 +59,7 @@ export function ChipList({
             type="button"
             aria-label={`Remove ${v}`}
             onClick={() => onChange(values.filter((x) => x !== v))}
-            className="rounded-md p-0.5 opacity-70 transition-opacity duration-150 ease-out hover:opacity-100 focus-ring"
+            className="hit-target rounded-md p-0.5 opacity-70 transition-opacity duration-150 ease-out hover:opacity-100 focus-ring"
           >
             <X aria-hidden className="size-3" />
           </button>
