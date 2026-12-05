@@ -22,6 +22,7 @@ const TONE: Record<string, { dot: string; tone: "good" | "warn" | "bad" | "muted
   live: { dot: "bg-good", tone: "good" },
   empty: { dot: "bg-warn", tone: "warn" },
   broken: { dot: "bg-bad", tone: "bad" },
+  retry: { dot: "bg-warn", tone: "warn" },
   skipped: { dot: "bg-faint", tone: "muted" },
 };
 
@@ -33,11 +34,13 @@ function portalStatusLabel(t: T, status: string): string {
       return t("live · empty");
     case "broken":
       return t("broken");
+    case "retry":
+      return t("retry later");
     default:
       return t("no ATS");
   }
 }
-const ORDER: Record<string, number> = { broken: 0, empty: 1, live: 2, skipped: 3 };
+const ORDER: Record<string, number> = { broken: 0, retry: 1, empty: 2, live: 3, skipped: 4 };
 
 export function PortalsView({
   watched,
@@ -75,6 +78,7 @@ export function PortalsView({
 
   const companies = res?.companies ?? [];
   const broken = companies.filter((c) => c.status === "broken");
+  const retry = companies.filter((c) => c.status === "retry");
   const liveN = companies.filter((c) => c.status === "live" || c.status === "empty").length;
   const sorted = [...companies].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9));
 
@@ -123,6 +127,12 @@ export function PortalsView({
               broken: <span className="tabular-nums text-bad-text">{broken.length}</span>,
               total: <span className="tabular-nums">{companies.length}</span>,
             })}
+            {retry.length > 0 && (
+              <>
+                {" · "}
+                {rich(t("{n} rate-limited, retry later"), { n: <span className="tabular-nums text-warn">{retry.length}</span> })}
+              </>
+            )}
           </p>
           {broken.length > 0 && (
             <Card inset tone="bad" className="mt-3 text-sm">

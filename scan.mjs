@@ -135,6 +135,8 @@ import { applyEntryTimeout } from './lib/entry-timeout.mjs';
 export { applyEntryResponseCap };
 import { boardTruncation, describeTruncation, partialBoardsNote, partialRepeatHints } from './lib/board-truncation.mjs';
 import { playwrightInstallHint } from './lib/playwright-install-hint.mjs';
+import { appendFieldFill, countFill, fillDrops, fillRows, loadFieldFill } from './lib/field-fill.mjs';
+const FIELD_FILL_PATH = path.join(DATA_ROOT, 'data/field-fill.tsv');
 
 export const PORTALS_PATH = process.env.CAREER_OPS_PORTALS || path.join(DATA_ROOT, 'portals.yml');
 // An explicit override wins; otherwise the root fixed above, since the .env just
@@ -6015,6 +6017,8 @@ async function main() {
   const recoveredBoards = new Map();
   const emptyTargets = [];
   const unverifiedZeroTargets = [];
+  // Per-provider field fill counts for this run: see lib/field-fill.mjs.
+  const fieldFill = new Map();
   // Boards a provider read only partly (page cap, 429, fetch error), keyed by
   // company: see lib/board-truncation.mjs. Logged `partial`, never `reachable`.
   /** @type {Map<string, import('./lib/board-truncation.mjs').BoardTruncation>} */
@@ -6190,6 +6194,8 @@ async function main() {
       st.fetched += jobs.length + sourceDroppedTotal;
       st.source += sourceDroppedTotal;
       for (const [reason, n] of Object.entries(sourceDropped)) st.sourceDetail[reason] = (st.sourceDetail[reason] || 0) + n;
+      // Before any filter: the question is what the provider returned.
+      for (const job of jobs) countFill(fieldFill, provider.id, job);
       const truncation = boardTruncation(jobs);
       if (jobs.queryScope) {
         queryScopedTargets.set(company, { company: company.name, provider: provider.id, ...jobs.queryScope });
@@ -7065,6 +7071,16 @@ async function main() {
   if (unverifiedZeroTargets.length > 0) {
     console.log(`⚠️  ${unverifiedZeroTargets.length} target(s) returned zero jobs without a successful HTTP response: ${unverifiedZeroTargets.join(', ')}`);
   }
+  // A --company run reads one board per provider, so its rates say nothing
+  // about the provider as a whole: neither compared nor recorded.
+  const fillTracked = filterCompanyRaw == null;
+  const fillDropList = fillTracked ? fillDrops(fieldFill, loadFieldFill(FIELD_FILL_PATH)) : [];
+  if (fillDropList.length > 0) {
+    console.log(`\n⚠️  ${fillDropList.length} provider field(s) came back mostly blank — a board may have changed its markup or API:`);
+    for (const d of fillDropList) {
+      console.log(`   • ${d.provider}.${d.field}: ${Math.round(d.now * 100)}% filled this run, ${Math.round(d.before * 100)}% usual (${d.jobs} jobs)`);
+    }
+  }
   if (newlyDeadNetwork.length > 0) {
     console.log(`\nNetwork errors (${newlyDeadNetwork.length}):`);
     for (const e of newlyDeadNetwork) {
@@ -7116,6 +7132,7 @@ async function main() {
   // writes; a --dry-run must leave no trace.
   if (!dryRun) {
     await appendPortalHealth(healthRecords);
+    if (fillTracked) appendFieldFill(fillRows(fieldFill, nowStr), FIELD_FILL_PATH);
     // Locked on the same file the migration locks, for the reason the sibling
     // append at appendToScanHistory already gives: two writers interleaving a
     // read-modify-write on an append-only TSV silently drop each other's rows.

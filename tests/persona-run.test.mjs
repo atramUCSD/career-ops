@@ -61,6 +61,20 @@ test('read: the committed facts are what enrich-jd extracts from the cached desc
   assert.ok(!got.has('https://www.linkedin.com/jobs/view/8'), '--skip linkedin.com');
 });
 
+test('read: a reparse with the cache gone keeps the facts already read', t => {
+  const root = copyFixture(t);
+  rmSync(join(root, 'data', 'jd-cache'), { recursive: true });
+  const env = { ...process.env, CAREER_OPS_ROOT: root };
+  delete env.CAREER_OPS_DATA_DIR;
+  const r = spawnSync(process.execPath, ['enrich-jd.mjs', '--reparse', '--skip', 'linkedin.com'], { cwd: repo, env, encoding: 'utf-8' });
+  assert.equal(r.status, 0, r.stderr);
+  const got = readTsv(join(root, 'data', 'jd-facts.tsv'));
+  // Key by key: readTsv's trimEnd drops the last row's empty trailing cells.
+  for (const [url, row] of readTsv(join(fixture, 'data', 'jd-facts.tsv'))) {
+    for (const [k, v] of Object.entries(row)) assert.equal(got.get(url)?.[k], v, `${url} ${k}`);
+  }
+});
+
 test('days: each scheduled run mails only what changed since the last one', t => {
   const root = copyFixture(t);
   const cfg = loadConfig(root);
@@ -74,7 +88,8 @@ test('days: each scheduled run mails only what changed since the last one', t =>
   };
 
   const day0 = run(new Date('2026-10-30T15:00:00Z'));
-  assert.deepEqual(day0.fresh, ['Acme Data', 'Beta Analytics', 'Iota Retail', 'Theta Health']);
+  // Beta, Iota and Theta are unread, so the scorer caps them below strong.
+  assert.deepEqual(day0.fresh, ['Acme Data']);
   assert.deepEqual(day0.upgraded, []);
 
   // Three days later: one new posting, one taken down, and Kappa's posting
@@ -87,7 +102,7 @@ test('days: each scheduled run mails only what changed since the last one', t =>
   writeFileSync(facts, readFileSync(facts, 'utf-8').replace(/(kappa\/10\t1\t)10\t/, '$14\t'));
 
   const day3 = run(new Date('2026-11-02T15:00:00Z'));
-  assert.deepEqual(day3.fresh, ['Lambda Cloud'], 'Acme, Iota and Theta were mailed on day 0');
+  assert.deepEqual(day3.fresh, [], 'Acme was mailed on day 0, and Lambda is unread so it stays capped below strong');
   assert.deepEqual(day3.upgraded, ['Kappa Logistics'], 'seen while gated, now in a top band');
   assert.equal(day3.quiet, false);
 

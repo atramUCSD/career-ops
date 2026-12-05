@@ -375,8 +375,13 @@ export function installScript(root = ROOT, { sync: withSync = false } = {}) {
       '(Local (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 03:00))',
       `${base} -WakeToRun -ExecutionTimeLimit (New-TimeSpan -Hours 72)`),
     // The server outlives this task: startWeb hands it to cmd's start /b, so the
-    // task ends when serve returns and the dashboard stays up until logoff.
-    task('career-ops-dashboard', 'serve', '(New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME")', base),
+    // task ends when serve returns and the dashboard stays up until logoff. The
+    // 5-minute repeat is the watchdog: serve probes first and returns at once when
+    // the dashboard answers, so it only starts one after a crash or a `stop`.
+    // 10 minutes covers serve's 5-minute wait for a rebuild.
+    task('career-ops-dashboard', 'serve',
+      '(New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME"), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5))',
+      `${base} -ExecutionTimeLimit (New-TimeSpan -Minutes 10)`),
   ];
   // No -WakeToRun: waking a sleeping laptop every 10 minutes costs battery for
   // a page nobody is reading. 30 minutes because a queued scan runs inside the pass.
