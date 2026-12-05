@@ -39,7 +39,7 @@ export function BackToTop() {
       aria-hidden={!visible}
       tabIndex={visible ? 0 : -1}
       className={cn(
-        "fixed bottom-20 right-5 z-40 size-11 bg-surface/90 text-muted shadow-raised backdrop-blur hover:text-foreground",
+        "fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-5 z-40 size-11 bg-surface/90 text-muted shadow-raised backdrop-blur hover:text-foreground",
         // Tailwind 4 translate-* sets the `translate` property, not `transform`.
         "transition-[opacity,translate,color,background-color,border-color,scale] duration-200",
         visible ? "opacity-100 translate-y-0" : "pointer-events-none opacity-0 motion-safe:translate-y-2",

@@ -574,3 +574,18 @@ dialog.ui-dialog:not([open])::backdrop { opacity: 0; }
 .co-cost[data-tone="free"]{color:var(--brand-text);background:color-mix(in srgb,var(--good) 12%,transparent);border-color:color-mix(in srgb,var(--good) 28%,transparent)}
 .co-cost[data-tone="spend"]{color:var(--muted);background:color-mix(in srgb,var(--faint) 12%,transparent);border-color:color-mix(in srgb,var(--faint) 26%,transparent)}
 .co-cost svg{width:.85em;height:.85em}
+
+/* Touch screens. Unlayered on purpose, so these beat Tailwind's utilities layer
+   (text-sm and text-xs on fields). iOS Safari zooms the page when a focused field's
+   font is under 16px, and on a phone over Tailscale that zoom never resets. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  /* Chip remove buttons draw a 12px icon; this widens the hit area to 32px
+     without moving the chip's layout. */
+  .hit-target { position: relative; }
+  .hit-target::after { content: ""; position: absolute; inset: -8px; }
+}
