@@ -65,6 +65,8 @@ export type HomeData = {
     | null
     | Failed;
   prefs: Record<string, unknown> | null | Failed;
+  /** Last read-copy push to D1, stamped by cloud/sync-runner.mjs; null when the runner never ran here. */
+  cloudSync: { at: string; rows?: number } | null;
   checkedAt: string;
 };
 
@@ -114,6 +116,15 @@ function gmailMissing(gmail: GmailModule): string[] {
     file = parseEnv(fs.readFileSync(path.join(careerOpsRoot(), ".env"), "utf8")) as Record<string, string>;
   } catch {}
   return gmail.credentialsFrom({ ...file, ...process.env }).missing;
+}
+
+function cloudSync(root: string): HomeData["cloudSync"] {
+  try {
+    const stamp = JSON.parse(fs.readFileSync(path.join(root, "data", "cloud-sync.json"), "utf8"));
+    return typeof stamp?.at === "string" ? stamp : null;
+  } catch {
+    return null; // missing or torn: derived state, so no stamp is the honest answer
+  }
 }
 
 export async function homeData(): Promise<HomeData> {
@@ -210,6 +221,7 @@ export async function homeData(): Promise<HomeData> {
     alerts,
     filters: attempt(() => readYaml(path.join(root, "portals.yml"))),
     funnel: scanFunnel(tsv),
+    cloudSync: cloudSync(root),
     lanes,
     // A named profile's file is its own; CAREER_OPS_PROFILE applies only to the default root.
     prefs: attempt(() => readYaml(getProfilePath(root, { explicitRoot: Boolean(activeProfile()) }))),

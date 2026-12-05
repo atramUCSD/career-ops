@@ -16,12 +16,15 @@ import { scoreNum } from "@/lib/format";
 import { pickAwaitingDecision } from "@/lib/home/awaiting.mjs";
 import { displayCounts, mayClaimAllClear, missingSourceLabel, resolveHeroState } from "@/lib/home/hero-state.mjs";
 import { CountUp } from "@/components/ui/charts";
+import { freshness as dataFreshness } from "@/lib/home/freshness.mjs";
 import { when, type AlertsView } from "./digest-panel";
 import { PreviewDialog, failed, type Preview } from "./settings-panels";
 import { SETTINGS_SECTIONS } from "@/lib/home/settings-sections";
 import { useT } from "@/components/i18n-provider";
 import { rich } from "@/lib/i18n/rich";
 import { intlLocale } from "@/lib/i18n";
+
+const FRESH_DOT: Record<"ok" | "warn" | "danger", string> = { ok: "bg-good", warn: "bg-warn", danger: "bg-bad" };
 
 // The three hero actions keep their pill shape (DESIGN.md section 5 exception).
 const HERO_LINK =
@@ -108,6 +111,11 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
   const shown = displayCounts({ ...flags, overdue: due, newThisWeek: freshCount });
   const missing = missingSourceLabel(flags);
   const setup = failed(home.checklist) ? null : home.checklist;
+  // Ages are measured against the server's read time, so server and client render the same text.
+  const freshness = useMemo(
+    () => dataFreshness({ scan: home.funnel, cloud: home.cloudSync }, new Date(home.checkedAt)),
+    [home.funnel, home.cloudSync, home.checkedAt],
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 max-sm:pb-24 sm:px-6 sm:py-8">
@@ -119,6 +127,14 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
           <p className="eyebrow font-mono text-xs text-muted">
             <span className="text-faint">//</span> {t("today")} · <span className="tabular-nums">{dateLabel}</span>
           </p>
+          <ul aria-label={t("Data freshness")} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+            {freshness.map((f) => (
+              <li key={f.key} className="inline-flex items-center gap-1.5" title={f.at ? new Date(f.at).toLocaleString(intlLocale(t.locale)) : undefined}>
+                <span aria-hidden className={cn("size-1.5 rounded-full", FRESH_DOT[f.tone])} />
+                {t(f.label)} <span className="tabular-nums text-foreground">{t(f.when)}</span>
+              </li>
+            ))}
+          </ul>
           <h1 aria-busy={!loaded} className="mt-3 font-display text-4xl leading-[1.05] text-landing md:text-5xl">
             {!loaded ? (
               // Holds the headline's slot so a slow whats-new read shows as loading, not as a hole.
