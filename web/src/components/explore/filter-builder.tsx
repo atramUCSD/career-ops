@@ -46,6 +46,7 @@ const STYLE = `
 .co-fb__field input{flex:1;min-width:7rem;background:transparent;border:none;outline:none;font-size:.875rem;color:inherit}
 .co-fb__field input::placeholder{color:var(--faint)}
 @media (max-width:639px){.co-fb__chip button{align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-.5rem -.5rem -.5rem -.25rem}.co-fb__field{min-height:44px;row-gap:.75rem}.co-fb__field input{min-height:32px}}
+@media (pointer:coarse){.co-fb__field input{font-size:16px}}
 `;
 
 function KeywordField({

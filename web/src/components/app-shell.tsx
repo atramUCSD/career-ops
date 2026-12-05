@@ -136,7 +136,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
             <PanelLeftOpen className="size-4" aria-hidden />
           </button>
         )}
-        <main id="main-content" tabIndex={-1} className="flex-1 overflow-x-hidden focus:outline-none md:pb-16">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-x-hidden pb-[calc(5rem+env(safe-area-inset-bottom))] focus:outline-none md:pb-16">{children}</main>
         <div className="print:hidden">
           <AssistantConsole />
           <BackToTop />
