@@ -357,6 +357,7 @@ async function once() {
   // Acknowledge after the push, so a settled move never shows on the page before
   // the copy that has the card in its new lane.
   const pushed = await pushCopy(root);
+  stampSync(root, pushed);
   const settled = await ack(results);
   console.log(`inbox: ${results.length} settled (${settled} new); copy: ${pushed}`);
 
@@ -371,6 +372,14 @@ async function once() {
     await ack([done]);
     console.log(`job: ${done.status} ${JSON.stringify(done.result)}; copy: ${after}`);
   }
+}
+
+// The local web Home reads this to show when the cloud copy last caught up; the
+// authoritative clock is sync_meta.pushed_at in D1, which the PC cannot read cheaply.
+function stampSync(root, summary) {
+  const file = path.join(root, 'data', 'cloud-sync.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), summary }) + '\n');
 }
 
 async function pushCopy(root) {
