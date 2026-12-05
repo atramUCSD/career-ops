@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/components/i18n-provider";
 import { shouldShowBackToTop, scrollBehaviorFor } from "@/lib/scroll-to-top.mjs";
 
 // Floating control that returns the window to the top of long pages. Rendered
@@ -15,6 +16,7 @@ import { shouldShowBackToTop, scrollBehaviorFor } from "@/lib/scroll-to-top.mjs"
 // sidebar). A lower z-index lets an open assistant panel cover it. When hidden it's removed from the tab order
 // and hidden from assistive tech, so there's nothing to land on until it shows.
 export function BackToTop() {
+  const t = useT();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export function BackToTop() {
       variant="secondary"
       size="icon"
       onClick={toTop}
-      aria-label="Back to top"
+      aria-label={t("Back to top")}
       aria-hidden={!visible}
       tabIndex={visible ? 0 : -1}
       className={cn(

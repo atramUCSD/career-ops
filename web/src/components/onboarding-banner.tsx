@@ -6,6 +6,8 @@ import { Sparkles, X, Settings } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SETUP_BANNER_KEY, bannerStaysDismissed, setupBannerDismissKey, setupPaths } from "@/lib/home/setup-banner.mjs";
 import { readSavedCliId, resolveCliId } from "@/lib/saved-cli";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
 
 type Doctor = { available: boolean; onboardingNeeded: boolean; missing: string[]; unpersonalized?: { path: string; reason: string }[]; warnings: string[] };
 
@@ -24,6 +26,7 @@ const LABELS: Record<string, string> = {
 // finish it CONVERSATIONALLY — the assistant asks in plain language and writes
 // the canonical files (no YAML to edit). This is the #1 adoption barrier.
 export function OnboardingBanner() {
+  const t = useT();
   const [d, setD] = useState<Doctor | null>(null);
   const [dismissed, setDismissed] = useState(false);
   // null while resolveCliId() is in flight: the CTA shows, disabled, so it
@@ -84,15 +87,16 @@ export function OnboardingBanner() {
           setDismissed(true);
         }}
         className="absolute top-2 right-2 text-muted"
-        aria-label="Dismiss"
+        aria-label={t("Dismiss")}
       >
         <X aria-hidden className="size-4" />
       </Button>
-      <h2 className="font-display text-xl text-landing">Let&apos;s finish setting you up</h2>
+      <h2 className="font-display text-xl text-landing">{t("Let's finish setting you up")}</h2>
       <p className="mt-1.5 max-w-xl text-sm text-muted">
-        career-ops works best when it knows you. We still need {items.join(", ")}.{" "}
-        <span className="text-foreground">No YAML to edit</span> — answer in plain language and the assistant writes it
-        for you.
+        {rich(
+          t("career-ops works best when it knows you. We still need {items}. <b>No YAML to edit</b> — answer in plain language and the assistant writes it for you."),
+          { items: items.join(", "), b: (c) => <span className="text-foreground">{c}</span> },
+        )}
       </p>
       {cli !== false ? (
         <Button
@@ -100,7 +104,7 @@ export function OnboardingBanner() {
           onClick={() => window.dispatchEvent(new CustomEvent("co-assistant", { detail: { message: kickoff } }))}
           className="mt-4"
         >
-          <Sparkles aria-hidden className="size-4" /> Set me up with the assistant
+          <Sparkles aria-hidden className="size-4" /> {t("Set me up with the assistant")}
         </Button>
       ) : (
         // The assistant needs a CLI to run — without one the kickoff would silently
@@ -109,7 +113,7 @@ export function OnboardingBanner() {
           href="/config"
           className={buttonVariants({ className: "mt-4" })}
         >
-          <Settings aria-hidden className="size-4" /> Connect your AI CLI to get started
+          <Settings aria-hidden className="size-4" /> {t("Connect your AI CLI to get started")}
         </Link>
       )}
     </div>

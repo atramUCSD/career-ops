@@ -8,35 +8,60 @@ import { pillTone } from "@/components/jobs/worker-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
+import type { T } from "@/lib/i18n";
+
+function translateJobState(t: T, label: string): string {
+  switch (label) {
+    case "Needs review":
+      return t("Needs review");
+    case "Completed":
+      return t("Completed");
+    case "Failed":
+      return t("Failed");
+    case "Running":
+      return t("Running");
+    default:
+      return label;
+  }
+}
 
 export default function JobsHistory() {
   const { jobs, clearFinished } = useJobs();
+  const t = useT();
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24">
       <div className="mb-6 flex flex-col items-start gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
         <div>
-          <h1 className="font-display text-2xl tracking-tight text-landing">Workers</h1>
+          <h1 className="font-display text-2xl tracking-tight text-landing">{t("Workers")}</h1>
           <p className="mt-1 text-sm text-muted">
-            AI runs started from this dashboard, kept in this browser. <span className="tabular-nums">{jobs.length}</span> total.
+            {rich(t("AI runs started from this dashboard, kept in this browser. {n} total."), {
+              n: <span className="tabular-nums">{jobs.length}</span>,
+            })}
           </p>
         </div>
         {jobs.some((j) => j.status !== "running") && (
           <Button variant="secondary" size="sm" onClick={clearFinished}>
-            <Trash2 aria-hidden className="size-3.5" /> Clear finished
+            <Trash2 aria-hidden className="size-3.5" /> {t("Clear finished")}
           </Button>
         )}
       </div>
 
       {jobs.length === 0 ? (
         <Card inset className="border-dashed border-faint/40 py-12 text-center text-sm text-muted">
-          No workers yet. Hit <span className="text-foreground">Evaluate</span> on an inbox posting to start one.
+          {rich(t("No workers yet. Hit <b>Evaluate</b> on an inbox posting to start one."), {
+            b: (c) => <span className="text-foreground">{c}</span>,
+          })}
           <span className="mt-2 block">
-            Ran an evaluation from your AI CLI? It shows up in{" "}
-            <Link href="/pipeline?tab=ALL" className="text-foreground underline-offset-2 hover:underline">
-              Pipeline
-            </Link>
-            , not here.
+            {rich(t("Ran an evaluation from your AI CLI? It shows up in <link>Pipeline</link>, not here."), {
+              link: (c) => (
+                <Link href="/pipeline?tab=ALL" className="text-foreground underline-offset-2 hover:underline">
+                  {c}
+                </Link>
+              ),
+            })}
           </span>
         </Card>
       ) : (
@@ -70,7 +95,7 @@ export default function JobsHistory() {
                       {j.result.score}/5
                     </Badge>
                   )}
-                  <span className="shrink-0 text-xs capitalize text-faint max-sm:sr-only">{jobStateLabel(j)}</span>
+                  <span className="shrink-0 text-xs capitalize text-faint max-sm:sr-only">{translateJobState(t, jobStateLabel(j))}</span>
                 </Link>
               </li>
             );

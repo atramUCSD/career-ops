@@ -17,12 +17,15 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CoverAnswers } from "@/components/jobs/cover-answers";
+import { JobResultActions } from "@/components/jobs/job-result-actions";
+import { useT } from "@/components/i18n-provider";
 
 const PAGE = "mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24";
 
 export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { jobs, ready } = useJobs();
+  const t = useT();
   const job = jobs.find((j) => j.id === id);
   const query = pipelineQuery(useSearchParams().toString());
   const pipelineHref = `/pipeline${query ? `?${query}` : ""}`;
@@ -39,7 +42,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
         href={pipelineHref}
         className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted focus-ring transition-colors duration-150 ease-out hover:text-brand-text max-sm:min-h-11"
       >
-        <ArrowLeft aria-hidden className="size-4" /> Pipeline
+        <ArrowLeft aria-hidden className="size-4" /> {t("Pipeline")}
       </BackLink>
 
       <div className="mt-6 space-y-8">
@@ -49,13 +52,13 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
           <div className="relative z-10">
             <p className="eyebrow flex items-center gap-2 text-2xs font-semibold text-muted">
               {job.status === "running" ? (
-                <><Loader2 aria-hidden className="size-3 animate-spin text-brand-text" /> working</>
+                <><Loader2 aria-hidden className="size-3 animate-spin text-brand-text" /> {t("working")}</>
               ) : gate || job.status === "gated" ? (
-                <><CirclePause aria-hidden className="size-3 text-warn" /> needs review</>
+                <><CirclePause aria-hidden className="size-3 text-warn" /> {t("needs review")}</>
               ) : job.status === "done" ? (
-                <><Check aria-hidden className="size-3 text-brand-text" /> done</>
+                <><Check aria-hidden className="size-3 text-brand-text" /> {t("done")}</>
               ) : (
-                <><X aria-hidden className="size-3 text-bad-text" /> error</>
+                <><X aria-hidden className="size-3 text-bad-text" /> {t("error")}</>
               )}
             </p>
             <h1 className="mt-2 font-display text-2xl tracking-tight text-landing">{job.title}</h1>
@@ -70,18 +73,18 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
         </Card>
 
         {gate && (
-          <section aria-label="Evaluation needs review" className="rounded-2xl border border-warn/30 bg-warn-soft p-5">
-            <h2 className="font-medium text-foreground">{gate.confirmationRequired ? "Review your conditions before continuing" : "Evaluation stopped by your conditions"}</h2>
+          <section aria-label={t("Evaluation needs review")} className="rounded-2xl border border-warn/30 bg-warn-soft p-5">
+            <h2 className="font-medium text-foreground">{gate.confirmationRequired ? t("Review your conditions before continuing") : t("Evaluation stopped by your conditions")}</h2>
             <p className="mt-2 text-sm text-muted">{gate.message}</p>
             <p className="mt-2 text-sm text-muted">
-              {gate.legacy ? "The saved output records an evaluation stop. The earlier run's process exit could not be verified; its technical details are kept below." : "No score or evaluation report was created. Your conditions were kept."}
+              {gate.legacy ? t("The saved output records an evaluation stop. The earlier run's process exit could not be verified; its technical details are kept below.") : t("No score or evaluation report was created. Your conditions were kept.")}
             </p>
             <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => window.dispatchEvent(new CustomEvent("co-assistant"))}>
-              Open assistant to review
+              {t("Open assistant to review")}
             </Button>
             {gate.legacy && (
               <details className="mt-3 text-sm text-muted">
-                <summary className="cursor-pointer font-medium">Earlier run details</summary>
+                <summary className="cursor-pointer font-medium">{t("Earlier run details")}</summary>
                 <p className="mt-2 break-words">{job.steps.at(-1)?.label}</p>
               </details>
             )}
@@ -100,14 +103,14 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
                 )}
                 <span className={s.kind === "tool" ? "font-medium" : "text-muted"}>
                   {gate?.legacy && isLegacyMissingReportMessage(s.label)
-                    ? "Earlier run returned no report. Review the recorded stop and technical details above."
-                    : s.kind === "tool" ? `Using ${s.label}` : s.label}
+                    ? t("Earlier run returned no report. Review the recorded stop and technical details above.")
+                    : s.kind === "tool" ? t("Using {label}", { label: s.label }) : s.label}
                 </span>
               </li>
             ))}
             {job.status === "running" && (
               <li className="flex items-center gap-2.5 text-sm text-muted">
-                <Loader2 aria-hidden className="size-3.5 animate-spin text-brand-text" /> thinking…
+                <Loader2 aria-hidden className="size-3.5 animate-spin text-brand-text" /> {t("thinking…")}
               </li>
             )}
           </ol>
@@ -117,13 +120,13 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
 
         {job.text && (
           <section>
-            <h2 className="eyebrow mb-3 text-xs font-semibold text-muted">Output</h2>
+            <h2 className="eyebrow mb-3 text-xs font-semibold text-muted">{t("Output")}</h2>
             <Card className="report-prose bg-surface/40 [&>:last-child]:mb-0">
               <ReactMarkdown remarkPlugins={[remarkGfm]} {...noMarkdownImages}>{displayOutput}</ReactMarkdown>
             </Card>
             {displayOutput !== job.text && (
               <details className="mt-3 text-sm text-muted">
-                <summary className="cursor-pointer font-medium">Raw worker output</summary>
+                <summary className="cursor-pointer font-medium">{t("Raw worker output")}</summary>
                 <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-border p-3 text-xs">{job.text}</pre>
               </details>
             )}

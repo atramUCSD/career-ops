@@ -4,6 +4,7 @@ import { Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/theme-provider";
+import { useT } from "@/components/i18n-provider";
 
 const OPTIONS = [
   { dark: false, label: "Light", Icon: Sun },
@@ -11,12 +12,13 @@ const OPTIONS = [
 ] as const;
 
 export function ThemeToggle({ className, labels = true }: { className?: string; labels?: boolean }) {
+  const t = useT();
   const { theme, setTheme } = useTheme();
   const dark = theme === "dark";
   return (
     <div
       role="group"
-      aria-label="Color theme"
+      aria-label={t("Color theme")}
       className={cn("inline-flex rounded-md border border-border bg-surface p-0.5", className)}
     >
       {OPTIONS.map(({ dark: value, label, Icon }) => (
@@ -26,7 +28,7 @@ export function ThemeToggle({ className, labels = true }: { className?: string; 
           size="sm"
           aria-pressed={dark === value}
           onClick={() => setTheme(value ? "dark" : "light")}
-          title={`${label} mode`}
+          title={t("{label} mode", { label: t(label) })}
           className={cn(
             "flex-1 max-sm:min-w-11",
             // The highlight follows html.dark in CSS, not `dark`: the provider holds its
@@ -37,7 +39,7 @@ export function ThemeToggle({ className, labels = true }: { className?: string; 
           )}
         >
           <Icon aria-hidden className="size-3.5" />
-          <span className={labels ? undefined : "sr-only"}>{label}</span>
+          <span className={labels ? undefined : "sr-only"}>{t(label)}</span>
         </Button>
       ))}
     </div>

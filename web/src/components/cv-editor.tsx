@@ -21,6 +21,8 @@ import {
   saveFollowUp,
   shouldSave,
 } from "@/lib/cv-editor-state.mjs";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
 
 const DRAFT_KEY = "career-ops.cv-draft";
 const AUTOSAVE_MS = 600;
@@ -37,6 +39,7 @@ function readDraft() {
 
 /** `footer` renders under the editor, inside the page container (the /cv page passes the latest hiring-panel run). */
 export function CvEditor({ footer }: { footer?: React.ReactNode }) {
+  const t = useT();
   const [state, dispatch] = useReducer(editorReducer, initialEditor());
   const [importing, setImporting] = useState(false);
   const [importSaving, setImportSaving] = useState(false);
@@ -78,7 +81,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
           dispatch({
             type: "save-failed",
             content: snapshot,
-            error: body.error || "Could not save. Your text is still in this tab.",
+            error: body.error || t("Could not save. Your text is still in this tab."),
             conflict: res.status === 409,
           });
           return;
@@ -97,10 +100,10 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
         dispatch({
           type: "save-failed",
           content: snapshot,
-          error: "Could not save. Your text is still in this tab.",
+          error: t("Could not save. Your text is still in this tab."),
         });
       });
-  }, []);
+  }, [t]);
 
   const startSave = useCallback((keepalive = false) => {
     const current = stateRef.current;
@@ -129,13 +132,13 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
         if (!live) return;
         dispatch({
           type: "load-failed",
-          error: "The CV could not be loaded. Reload the page before editing, so an empty page cannot replace it.",
+          error: t("The CV could not be loaded. Reload the page before editing, so an empty page cannot replace it."),
         });
       });
     return () => {
       live = false;
     };
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     const draft = draftChange(state);
@@ -169,11 +172,13 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl tracking-tight text-landing">CV editor</h1>
+          <h1 className="font-display text-2xl tracking-tight text-landing">{t("CV editor")}</h1>
           <p className="mt-1 text-sm text-muted">
-            Edit <code className="text-foreground">cv.md</code> with live preview.
+            {rich(t("Edit <code>cv.md</code> with live preview."), {
+              code: (c) => <code className="text-foreground">{c}</code>,
+            })}
             {state.phase === "ready" && !state.exists && state.content === "" && (
-              <span className="ml-1 text-faint">No cv.md yet — start typing to create it.</span>
+              <span className="ml-1 text-faint">{t("No cv.md yet — start typing to create it.")}</span>
             )}
           </p>
         </div>
@@ -186,7 +191,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
             aria-controls="cv-import"
             onClick={() => setImporting(!importing)}
           >
-            <Upload aria-hidden className="size-4" /> {importing ? "Close upload" : "Upload PDF / TeX"}
+            <Upload aria-hidden className="size-4" /> {importing ? t("Close upload") : t("Upload PDF / TeX")}
           </Button>
           <p role="status" className="text-sm text-muted">
             {status.label}
@@ -199,7 +204,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
             disabled={!status.canSave || importing}
           >
             {status.label === "Saved" && <Check aria-hidden className="size-4" />}
-            Save
+            {t("Save")}
           </Button>
         </div>
       </div>
@@ -207,15 +212,15 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
       {state.error && (
         <p role="alert" className="mt-3 text-sm text-bad-text">
           {state.error}
-          {state.conflict && " Reloading drops this text, because the file changed."}
+          {state.conflict && ` ${t("Reloading drops this text, because the file changed.")}`}
         </p>
       )}
 
       {importing && state.phase === "ready" && !state.conflict && (
-        <section id="cv-import" aria-label="Import CV" className="mt-6">
+        <section id="cv-import" aria-label={t("Import CV")} className="mt-6">
           <p className="mb-3 text-sm text-muted">
-            Upload your CV, review the conversion, then update cv.md.
-            {state.content !== state.saved && " Your unsaved edits stay in the editor until you update."}
+            {t("Upload your CV, review the conversion, then update cv.md.")}
+            {state.content !== state.saved && ` ${t("Your unsaved edits stay in the editor until you update.")}`}
           </p>
           <CvIngest
             variant="editor"
@@ -234,7 +239,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
         // Same grid and pane heights as the loaded state, so the page does not jump when /api/cv resolves.
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
           <div aria-busy className="min-h-[60vh] lg:h-[70vh] rounded-2xl border border-border bg-surface/50 p-5 text-sm text-muted">
-            Loading…
+            {t("Loading…")}
           </div>
           <div aria-busy className="min-h-[60vh] lg:h-[70vh] rounded-2xl border border-border bg-surface/50" />
         </div>
@@ -242,7 +247,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
           {/* Editor pane keeps the preview's surface radius and padding so the pair reads as one split view. */}
           <Textarea
-            aria-label="cv.md source"
+            aria-label={t("CV Markdown")}
             mono
             disabled={importing}
             value={state.content}
@@ -260,7 +265,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
             {state.content.trim() ? (
               <ReactMarkdown remarkPlugins={[remarkGfm]} {...noMarkdownImages}>{state.content}</ReactMarkdown>
             ) : (
-              <p className="text-muted">Preview appears here.</p>
+              <p className="text-muted">{t("Preview appears here.")}</p>
             )}
           </Card>
         </div>

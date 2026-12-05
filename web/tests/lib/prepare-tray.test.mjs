@@ -94,8 +94,10 @@ test("completion refetches server snapshots via co-job-done (job-store pattern)"
 });
 
 test("prepare keeps the shortlist so per-item badges stay visible (score-send and Clear are the only wipes)", () => {
+  // Upstream narrowed the score-send wipe to the URLs the server accepted.
   const wipes = triage.match(/setShortlist\(\[\]\)/g) || [];
-  assert.equal(wipes.length, 2, "exactly scoreShortlist's send and the tray's Clear");
+  assert.equal(wipes.length, 1, "only the tray's Clear empties the whole shortlist");
+  assert.match(triage, /setShortlist\(\(items\) => items\.filter\(\(item\) => !sent\.has\(item\.url\)\)\)/);
 });
 
 test("blocked = no completed evaluation (missing, running, or scoreless run)", () => {

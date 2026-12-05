@@ -6,6 +6,7 @@ import { localISODate, type CadenceEntry } from "@/lib/followups";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/field";
+import { useT } from "@/components/i18n-provider";
 
 /** Local today + N days, as YYYY-MM-DD. */
 function plusDays(n: number): string {
@@ -34,6 +35,7 @@ export function NextDateDialog({
   const [busy, setBusy] = useState<"set" | "clear" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const formId = useId();
+  const t = useT();
 
   const call = async (method: "POST" | "DELETE", body: Record<string, unknown>, kind: "set" | "clear") => {
     setBusy(kind);
@@ -46,14 +48,14 @@ export function NextDateDialog({
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(typeof j.error === "string" ? j.error : "Could not update the pin.");
+        setError(typeof j.error === "string" ? j.error : t("Could not update the pin."));
         setBusy(null);
         return;
       }
       onChanged();
       onClose();
     } catch {
-      setError("Could not update the pin.");
+      setError(t("Could not update the pin."));
       setBusy(null);
     }
   };
@@ -63,7 +65,7 @@ export function NextDateDialog({
       open
       onClose={onClose}
       size="sm"
-      title="Pin next follow-up"
+      title={t("Pin next follow-up")}
       description={
         <>
           {entry.company} · {entry.role} <span className="text-faint">(#{entry.num})</span>
@@ -79,16 +81,16 @@ export function NextDateDialog({
               disabled={busy !== null}
               onClick={() => void call("DELETE", { appNum: entry.num }, "clear")}
               className="mr-auto"
-              title={`Currently pinned to ${entry.nextOverride}`}
+              title={t("Currently pinned to {date}", { date: entry.nextOverride })}
             >
-              {busy !== "clear" && <PinOff aria-hidden className="size-3.5" />} Clear pin
+              {busy !== "clear" && <PinOff aria-hidden className="size-3.5" />} {t("Clear pin")}
             </Button>
           )}
           <Button variant="ghost" type="button" onClick={onClose} className="text-muted">
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" form={formId} loading={busy === "set"} disabled={busy !== null}>
-            {busy !== "set" && <Pin aria-hidden className="size-3.5" />} Pin date
+            {busy !== "set" && <Pin aria-hidden className="size-3.5" />} {t("Pin date")}
           </Button>
         </>
       }
@@ -102,14 +104,14 @@ export function NextDateDialog({
         className="space-y-3"
       >
         <Input
-          label="Next follow-up date"
+          label={t("Next follow-up date")}
           type="date"
           required
           value={date}
           min={today}
           onChange={(e) => setDate(e.target.value)}
         />
-        <div className="flex gap-2" role="group" aria-label="Quick picks">
+        <div className="flex gap-2" role="group" aria-label={t("Quick picks")}>
           {[3, 7, 14].map((n) => {
             const on = date === plusDays(n);
             return (
@@ -121,13 +123,13 @@ export function NextDateDialog({
                 aria-pressed={on}
                 onClick={() => setDate(plusDays(n))}
               >
-                +{n} days
+                {t("+{n} days", { n })}
               </Button>
             );
           })}
         </div>
         <p className="text-xs leading-relaxed text-faint">
-          Overrides the computed schedule until you log a follow-up, which resumes the normal cadence.
+          {t("Overrides the computed schedule until you log a follow-up, which resumes the normal cadence.")}
         </p>
         {error && (
           <p role="alert" className="text-xs text-bad-text">

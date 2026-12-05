@@ -83,8 +83,7 @@ import { join, dirname, basename, relative, delimiter } from 'path';
 import { tmpdir, availableParallelism } from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
 import * as yaml from 'js-yaml';
-import { pass, fail, failIn, failureList, warn, stripJsComments, run, runRejects, runAcrossUtcDay, runAcrossLocalDay, lastRunFailure, formatRunFailure, fileExists, finish, results, absorbResults, importSuiteContained, linkNodeModules, ROOT, QUICK, NODE, DEFAULT_SCRIPT_TIMEOUT_MS, NODE_TEST_BUDGET_FACTOR, getBash, toBashPath, hermeticGitEnv, pinSandboxDataRoot, exitOnInterrupt, ownRootEnv, rmTemp } from './tests/helpers.mjs';
-
+import { pass, fail, failIn, failureList, warn, stripJsComments, run, runRejects, runAcrossUtcDay, runAcrossLocalDay, lastRunFailure, formatRunFailure, fileExists, finish, results, absorbResults, importSuiteContained, linkNodeModules, ROOT, QUICK, NODE, DEFAULT_SCRIPT_TIMEOUT_MS, NODE_TEST_BUDGET_FACTOR, getBash, toBashPath, hermeticGitEnv, pinSandboxDataRoot, exitOnInterrupt, nodeTestBudgetMs, ownRootEnv, rmTemp } from './tests/helpers.mjs';
 import { flagValue, hasFlag } from './lib/cli-flags.mjs';
 import { REQUIRED_TOOL_ENV, declaresTool } from './tests/required-tools.mjs';
 import { collectMjsFiles } from './lib/mjs-files.mjs';
@@ -349,12 +348,12 @@ async function runDiscovered(filter = null, tools = null) {
       // a bare 30s script budget cannot cover on slow-spawn platforms
       // (Windows). Derived from the helpers constant so sandbox runs that
       // shrink the default shrink this budget with it.
-      const out = run(NODE, ['--test', f], { timeout: DEFAULT_SCRIPT_TIMEOUT_MS * NODE_TEST_BUDGET_FACTOR });
+      const out = run(NODE, ['--test', f], { timeout: nodeTestBudgetMs(rel) });
       const failure = lastRunFailure();
       // run()'s timeout for node:test suites is the FACTOR-scaled budget above.
       // Said the way the parallel loop says it, since a killed suite has no
       // exit status to print — and the line reports the budget actually given.
-      const budgetMs = DEFAULT_SCRIPT_TIMEOUT_MS * NODE_TEST_BUDGET_FACTOR;
+      const budgetMs = nodeTestBudgetMs(rel);
       const how = failure?.code === 'ETIMEDOUT'
         ? `killed after ${budgetMs / 1000}s`
         : `exit ${failure?.status ?? '?'}`;
@@ -386,8 +385,8 @@ async function runDiscovered(filter = null, tools = null) {
 // and one that keeps the event loop open is cut off after a grace period
 // instead of riding along until finish(). Both are reported, not hidden.
 
-// A node:test suite gets DEFAULT_SCRIPT_TIMEOUT_MS × NODE_TEST_BUDGET_FACTOR
-// (tests/helpers.mjs), the same budget the in-process loop gives it.
+// A node:test suite gets nodeTestBudgetMs(rel) (tests/helpers.mjs): DEFAULT_SCRIPT_TIMEOUT_MS × NODE_TEST_BUDGET_FACTOR,
+// — the same budget the in-process loop gives it.
 // The serial loop has no limit for an imported suite at all; a child that never
 // exits must not hang the whole run, so this one is only a backstop.
 const PARALLEL_SUITE_TIMEOUT_MS = 5 * 60_000;
@@ -465,7 +464,7 @@ async function runSuiteInChild(f, scratch, index) {
     return { ms: 0, lingered: false, report: () => failIn(rel, SUITE_REFUSALS[kind](rel)) };
   }
   if (kind === 'node-test') {
-    const r = await spawnSuite(['--test', f], DEFAULT_SCRIPT_TIMEOUT_MS * NODE_TEST_BUDGET_FACTOR);
+    const r = await spawnSuite(['--test', f], nodeTestBudgetMs(rel));
     const how = r.timedOut ? `killed after ${Math.round(r.ms / 1000)}s` : `exit ${r.status ?? '?'}`;
     return { ms: r.ms, lingered: false, report: () => reportNodeTestSuite(rel, r.status === 0, r.stdout, r, how) };
   }
@@ -3525,8 +3524,12 @@ if (machineSummaryFenceCount >= 2) {
 
 console.log('\n7e. CV section order check is language-aware');
 
+// The table moved to lib/cv-section-aliases.mjs so the cv.md checks read the
+// same names; generate-pdf.mjs imports it from there.
+const sectionAliasesSource = readFile('lib/cv-section-aliases.mjs');
+
 for (const header of ['podsumowanie zawodowe', 'doświadczenie zawodowe', 'wykształcenie', 'certyfikaty', 'umiejętności']) {
-  if (generatePdfScript.includes(`['${header}',`)) {
+  if (sectionAliasesSource.includes(`['${header}',`)) {
     pass(`SECTION_ALIASES maps Polish header: ${header}`);
   } else {
     fail(`SECTION_ALIASES missing Polish header: ${header}`);
@@ -3538,7 +3541,7 @@ for (const header of ['podsumowanie zawodowe', 'doświadczenie zawodowe', 'wyksz
 // cv.sections — the documented way to correct an order — silently did nothing.
 // Both scripts are required: a CV written in either renders through this table.
 for (const header of ['專業摘要', '工作經歷', '學歷', '證照', '技能', '专业摘要', '工作经历', '学历', '证书', '项目']) {
-  if (generatePdfScript.includes(`['${header}',`)) {
+  if (sectionAliasesSource.includes(`['${header}',`)) {
     pass(`SECTION_ALIASES maps Chinese header: ${header}`);
   } else {
     fail(`SECTION_ALIASES missing Chinese header: ${header}`);
@@ -8121,6 +8124,28 @@ runRejects(NODE, ['archive-posting.mjs', '--pipeline', '--report=42'], { stderr:
   ? pass('--report with --pipeline: rejected (report keys one posting)')
   : fail(`--report with --pipeline: should exit 1 with the --pipeline conflict message${formatRunFailure()}`);
 
+// archive-posting.mjs ends a failed run with `❌  Failed: <message>` (per URL)
+// or `❌  Fatal: <message>`. Only that terminal line says why it failed; an
+// earlier warning that happens to name ENOTFOUND must not turn a 404 into a
+// skip, and a refused restricted-host redirect is not a network drop.
+const LIVE_TERMINAL_RE = /❌\s+(?:Failed|Fatal):\s*(.*)/g;
+const LIVE_NETWORK_RE = /net::ERR_(?!BLOCKED_BY_CLIENT)|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|Timeout \d+ms exceeded/;
+function isLiveNetworkDrop(stdout, stderr) {
+  const lines = [...`${stdout}\n${stderr}`.matchAll(LIVE_TERMINAL_RE)].map(m => m[1]);
+  return lines.length > 0 && lines.every(l => LIVE_NETWORK_RE.test(l));
+}
+const dnsWarn = 'Blocked request to restricted destination (DNS): https://cdn.example.test/x - getaddrinfo ENOTFOUND cdn.example.test';
+isLiveNetworkDrop('', '   ❌  Failed: page.goto: net::ERR_CONNECTION_RESET at https://example.test')
+  && isLiveNetworkDrop('', '   ❌  Failed: page.goto: Timeout 30000ms exceeded.')
+  && isLiveNetworkDrop('', '❌  Fatal: getaddrinfo ENOTFOUND example.test')
+  ? pass('live archive classifier: terminal connection failure warns')
+  : fail('live archive classifier: terminal connection failure should warn');
+!isLiveNetworkDrop(`${dnsWarn}\n`, '   ❌  Failed: refusing to archive: HTTP 404')
+  && !isLiveNetworkDrop('', '   ❌  Failed: page.goto: net::ERR_BLOCKED_BY_CLIENT at https://example.test')
+  && !isLiveNetworkDrop(dnsWarn, '')
+  ? pass('live archive classifier: earlier network tokens and refused redirects stay failures')
+  : fail('live archive classifier: only the terminal line may classify a network drop');
+
 // live render: gated behind Playwright executable availability
 let hasBrowser = false;
 try {
@@ -8153,7 +8178,13 @@ if (!hasBrowser) {
     const startedAt = Date.now();
     const archiveOut = run('node', ['archive-posting.mjs', liveJobUrl], { timeout: 60000 });
 
-    if (archiveOut === null) {
+    const archiveFailure = archiveOut === null ? lastRunFailure() : null;
+    // A dropped connection to a third-party site says nothing about the script,
+    // so it must not fail the suite; any other non-zero exit still does.
+    const networkDrop = archiveFailure && isLiveNetworkDrop(archiveFailure.stdout, archiveFailure.stderr);
+    if (networkDrop) {
+      warn('live archive skipped — network error reaching the live URL');
+    } else if (archiveOut === null) {
       fail('live archive: script exited non-zero on live URL');
     } else {
       pass('live archive: exited 0');
@@ -15247,8 +15278,8 @@ try {
 \\resumeProjectHeading
 \\end{document}
 `);
-  if (tooFew && tooFew.issues.some((i) => /at least 4/i.test(i))) {
-    pass('fewer than 4 sections is still flagged');
+  if (tooFew && tooFew.issues.some((i) => /at least 3/i.test(i))) {
+    pass('fewer than 3 sections is still flagged (Work Experience is optional, #2504)');
   } else {
     fail('section-count check did not flag a CV with too few sections');
   }
@@ -18865,6 +18896,7 @@ try {
     filteredTitle: 40, filteredTier: 5, filteredLocation: 20, filteredPostingAge: 3, filteredSalary: 2,
     filteredContent: 6, filteredCooldown: 1, dupes: 38, newAdded: 8, errors: 0,
     filteredBlacklist: 4, filteredVisa: 7, filteredPostedDate: 2,
+    boardsFailed: 5, boardsRecovered: 6,
   };
   appendScanRunSummary(counters, runsFile);
   appendScanRunSummary({ ...counters, timestamp: '2026-07-04T09:00:00Z' }, runsFile);
@@ -18872,8 +18904,9 @@ try {
   if (runRows[0] === SCAN_RUNS_HEADER.trim() && runRows.length === 3
       && runRows[1].startsWith('2026-07-03T14:02:11Z\tcompleted\t45\t3\t120\t')
       // filtered_blacklist + filtered_visa + filtered_posted_date + filtered_country_eligibility
-      // land in the four trailing columns (last defaults to 0 — not supplied above).
-      && runRows[1].endsWith('\t4\t7\t2\t0')
+      // + boards_failed + boards_recovered land in the six trailing columns
+      // (filtered_country_eligibility defaults to 0 — not supplied above).
+      && runRows[1].endsWith('\t4\t7\t2\t0\t5\t6')
       && runRows[2].startsWith('2026-07-04T09:00:00Z\t')) {
     pass('appendScanRunSummary writes the header once, appends one row per run');
   } else {

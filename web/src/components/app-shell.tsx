@@ -9,8 +9,9 @@ import { MotionConfig, motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import { CoMark } from "@/components/co-mark";
 import { AssistantConsole } from "@/components/assistant-console";
-import { MobileNav } from "@/components/mobile-nav";
+import { MobileNav, translateNavChip, translateNavLabel } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { useT } from "@/components/i18n-provider";
 import { BackToTop } from "@/components/back-to-top";
 import { AmbientGlow } from "@/components/hero-glow";
 import { CommandPalette } from "@/components/command-palette";
@@ -31,6 +32,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
   const pathname = usePathname();
   // #6905: hidden-sidebar preference. Hooks sit above the full-bleed return so
   // their order never depends on the route.
+  const t = useT();
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
     try {
@@ -62,7 +64,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
         href="#main-content"
         className="sr-only rounded-md bg-brand text-sm font-medium text-brand-foreground focus:not-sr-only focus:fixed focus:px-3 focus:py-2 focus:left-3 focus:top-3 focus:z-[100] focus-ring"
       >
-        Skip to content
+        {t("Skip to content")}
       </a>
       <AmbientGlow />
       <MobileNav followupsEnabled={followupsEnabled} />
@@ -77,10 +79,10 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
             </span>
           </Link>
           <div className="mb-4 flex items-center gap-1 px-1">
-            <button type="button" onClick={toggleSidebar} aria-label="Hide sidebar" title="Hide sidebar" className="rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-foreground">
+            <button type="button" onClick={toggleSidebar} aria-label={t("Hide sidebar")} title={t("Hide sidebar")} className="rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-foreground">
               <PanelLeftClose className="size-4" aria-hidden />
             </button>
-            <button type="button" onClick={cycleWidth} aria-label="Change page width" title="Page width: small / medium / full" className="rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-foreground">
+            <button type="button" onClick={cycleWidth} aria-label={t("Change page width")} title={t("Page width: small / medium / full")} className="rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-foreground">
               <MoveHorizontal className="size-4" aria-hidden />
             </button>
           </div>
@@ -108,10 +110,10 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
                     />
                   )}
                   <Icon className="relative size-4" />
-                  <span className="relative">{label}</span>
+                  <span className="relative">{translateNavLabel(t, label)}</span>
                   {chip && (
                     <span className="eyebrow relative ml-auto rounded-md border border-brand/30 bg-brand-soft px-1.5 py-0.5 text-2xs font-bold text-brand-text">
-                      {chip}
+                      {translateNavChip(t, chip)}
                     </span>
                   )}
                 </Link>
@@ -129,7 +131,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
           </div>
         </aside>
         {collapsed && (
-          <button type="button" onClick={toggleSidebar} aria-label="Show sidebar" title="Show sidebar"
+          <button type="button" onClick={toggleSidebar} aria-label={t("Show sidebar")} title={t("Show sidebar")}
             className="glass fixed left-3 top-3 z-30 hidden rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:text-foreground md:block print:hidden">
             <PanelLeftOpen className="size-4" aria-hidden />
           </button>

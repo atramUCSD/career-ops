@@ -124,5 +124,5 @@ test('both real callers pass the gate', () => {
   assert.match(scan, /robotsGate = robotsAllows,/, 'verifyOffers defaults its gate to robotsAllows');
   // The fork's checkPage closure names its page offerPage so it does not shadow
   // the outer page, which a deadline verdict resets to null.
-  assert.match(scan, /checkUrlLivenessWithFallback\((?:offerPage|page), url, \{ getHeadedPage: \(\) => headed\.get\(\), robotsGate \}\)/);
+  assert.match(scan, /checkUrlLivenessWithFallback\((?:offerPage|page), url, \{ getHeadedPage: \(\) => headed\.get\(\), robotsGate, expectedTitle \}\)/);
 });

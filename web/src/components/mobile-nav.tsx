@@ -14,6 +14,50 @@ import { Button } from "@/components/ui/button";
 import { instrumentSerif } from "@/lib/fonts";
 import { visibleNavItems, isActivePath } from "@/lib/nav-items";
 import { useJobs } from "@/components/jobs/job-store";
+import { useT } from "@/components/i18n-provider";
+import type { T } from "@/lib/i18n";
+
+export function translateNavLabel(t: T, label: string): string {
+  switch (label) {
+    case "Today":
+      return t("Today");
+    case "Explore":
+      return t("Explore");
+    case "Scheduled scans":
+      return t("Scheduled scans");
+    case "Pipeline":
+      return t("Pipeline");
+    case "Follow-ups":
+      return t("Follow-ups");
+    case "Portals":
+      return t("Portals");
+    case "Analytics":
+      return t("Analytics");
+    case "CV":
+      return t("CV");
+    case "New application":
+      return t("New application");
+    case "Documents":
+      return t("Documents");
+    case "Preparation":
+      return t("Preparation");
+    case "Config":
+      return t("Config");
+    default:
+      return label;
+  }
+}
+
+export function translateNavChip(t: T, chip: string): string {
+  switch (chip) {
+    case "New":
+      return t("New");
+    case "Easy":
+      return t("Easy");
+    default:
+      return chip;
+  }
+}
 
 // Mobile navigation (< md): a top bar + a right-side slide-over drawer that
 // mirrors the desktop sidebar. Not ui/Dialog: that is a centred modal with its
@@ -44,6 +88,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), select:not([disabled]), inpu
 
 export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
   const pathname = usePathname();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const { jobs } = useJobs();
@@ -80,11 +125,11 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
       }
     };
     document.addEventListener("keydown", onKey);
-    const t = window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>("a, button")?.focus(), 60);
+    const timer = window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>("a, button")?.focus(), 60);
     return () => {
       document.body.style.overflow = prevOverflow;
       document.removeEventListener("keydown", onKey);
-      window.clearTimeout(t);
+      window.clearTimeout(timer);
       if (opener?.isConnected) opener.focus();
     };
   }, [open]);
@@ -125,7 +170,7 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
       <style>{STYLE}</style>
 
       <header className="co-mnav flex items-center gap-2 border-b border-border px-4 pb-3 md:hidden">
-        <Link href="/" className="flex min-h-11 items-center gap-2 rounded-md focus-ring" aria-label="career-ops home">
+        <Link href="/" className="flex min-h-11 items-center gap-2 rounded-md focus-ring" aria-label={t("career-ops home")}>
           <CoMark size={26} />
           <span className={`${instrumentSerif.className} relative -top-px text-xl text-landing`}>career-ops</span>
         </Link>
@@ -134,7 +179,7 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
             variant="ghost"
             size="icon"
             onClick={() => setOpen(true)}
-            aria-label="Open menu"
+            aria-label={t("Open menu")}
             aria-expanded={open}
             className="relative text-muted"
           >
@@ -152,7 +197,7 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Navigation menu"
+        aria-label={t("Navigation menu")}
         inert={!open}
         className={cn("co-mdrawer flex flex-col border-l border-border bg-surface shadow-overlay md:hidden", open && "open")}
         onTouchStart={onTouchStart}
@@ -160,8 +205,8 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
         onTouchEnd={onTouchEnd}
       >
         <div className="flex items-center justify-between px-4 py-3">
-          <span className={`${instrumentSerif.className} text-lg text-landing`}>Menu</span>
-          <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="Close menu" className="text-muted">
+          <span className={`${instrumentSerif.className} text-lg text-landing`}>{t("Menu")}</span>
+          <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label={t("Close menu")} className="text-muted">
             <X aria-hidden className="size-5" />
           </Button>
         </div>
@@ -181,10 +226,10 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
                 )}
               >
                 <Icon className="size-5" />
-                {label}
+                {translateNavLabel(t, label)}
                 {chip && (
                   <span className="eyebrow ml-auto rounded-md border border-brand/30 bg-brand-soft px-1.5 py-0.5 text-2xs font-bold text-brand-text">
-                    {chip}
+                    {translateNavChip(t, chip)}
                   </span>
                 )}
               </Link>

@@ -9,6 +9,8 @@ import { useJobs, type Job } from "@/components/jobs/job-store";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useT } from "@/components/i18n-provider";
+import type { T } from "@/lib/i18n";
 
 const SEEN_KEY = "career-ops:first-score-seen";
 
@@ -18,7 +20,7 @@ const SEEN_KEY = "career-ops:first-score-seen";
 
 /** Pull the strongest "why this person" line out of the worker output. Prefer the
  *  VERDICT summary; else the first substantive sentence of the report body. */
-function extractWhy(job: Job): string {
+function extractWhy(t: T, job: Job): string {
   const s = (job.result?.summary || "").trim();
   if (s.length > 30) return s.replace(/\.$/, "") + ".";
   const body = parseReport(job.text || "").body;
@@ -26,12 +28,13 @@ function extractWhy(job: Job): string {
     .split(/\n{2,}/)
     .map((p) => p.replace(/[#*>`-]/g, "").replace(/\s+/g, " ").trim())
     .find((p) => p.length > 60 && /\b(you|your|fit|match|strong|experience|background)\b/i.test(p));
-  return para ? para.slice(0, 240) : "You're a strong match for this role — open the full report for the breakdown.";
+  return para ? para.slice(0, 240) : t("You're a strong match for this role — open the full report for the breakdown.");
 }
 
 export function FirstScoreView() {
   const router = useRouter();
   const { jobs } = useJobs();
+  const t = useT();
   const [dismissed, setDismissed] = useState(false);
   const [seen, setSeen] = useState(true); // assume seen until we read localStorage (avoid flash)
 
@@ -52,11 +55,11 @@ export function FirstScoreView() {
   if (!firstDone) return null;
   const open = !seen && !dismissed;
 
-  const why = extractWhy(firstDone);
+  const why = extractWhy(t, firstDone);
   const score = firstDone.result?.score ?? null;
   const meta = parseReport(firstDone.text || "");
   const legit = meta.legitimacy;
-  const company = firstDone.title.replace(/^Evaluate\s*·\s*/, "");
+  const company = firstDone.title.replace(/^[^·]*·\s*/, "");
   const role = firstDone.subtitle || "";
   const tone = score != null ? scoreTone(`${score}`) : "muted";
 
@@ -75,7 +78,7 @@ export function FirstScoreView() {
       open={open}
       onClose={close}
       size="lg"
-      title="Your first score"
+      title={t("Your first score")}
       className="bg-linear-to-b from-brand/10 to-transparent to-50%"
       footer={
         <>
@@ -87,7 +90,7 @@ export function FirstScoreView() {
               router.push("/explore");
             }}
           >
-            <Compass aria-hidden className="size-4" /> Find more like this
+            <Compass aria-hidden className="size-4" /> {t("Find more like this")}
           </Button>
           <Button
             className="max-sm:flex-1"
@@ -96,7 +99,7 @@ export function FirstScoreView() {
               router.push("/pipeline?tab=EVALUATED");
             }}
           >
-            <FileText aria-hidden className="size-4" /> See the full report
+            <FileText aria-hidden className="size-4" /> {t("See the full report")}
           </Button>
         </>
       }
@@ -116,7 +119,7 @@ export function FirstScoreView() {
             >
               {score}
             </div>
-            <div className="eyebrow text-2xs text-muted">/ 5 fit</div>
+            <div className="eyebrow text-2xs text-muted">{t("/ 5 fit")}</div>
           </div>
         )}
       </div>
@@ -128,12 +131,12 @@ export function FirstScoreView() {
 
       {legit && (
         <Badge tone={legitimacyTone(legit) === "good" ? "good" : "warn"} className="mt-4 inline-flex items-center gap-1.5 font-medium">
-          <ShieldCheck aria-hidden className="size-3" /> Legitimacy: {legit}
+          <ShieldCheck aria-hidden className="size-3" /> {t("Legitimacy: {value}", { value: legit })}
         </Badge>
       )}
 
       <p className="mt-5 flex items-center gap-1.5 text-xs text-faint">
-        <Coins aria-hidden className="size-3.5" /> That ran on your own AI. Everything before it — finding this job — was free.
+        <Coins aria-hidden className="size-3.5" /> {t("That ran on your own AI. Everything before it — finding this job — was free.")}
       </p>
     </Dialog>
   );

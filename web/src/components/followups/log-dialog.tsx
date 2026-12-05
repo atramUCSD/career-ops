@@ -5,6 +5,21 @@ import { CHANNELS, localISODate, type CadenceEntry, type Channel } from "@/lib/f
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/field";
+import { useT } from "@/components/i18n-provider";
+import type { T } from "@/lib/i18n";
+
+function translateChannel(t: T, c: Channel): string {
+  switch (c) {
+    case "Email":
+      return t("Email");
+    case "LinkedIn":
+      return t("LinkedIn");
+    case "Phone":
+      return t("Phone");
+    case "Other":
+      return t("Other");
+  }
+}
 
 // "Log" — the full-fidelity FollowUp entry (date, channel enum, contact,
 // notes). Appends one table row via /api/followups/log.
@@ -27,6 +42,7 @@ export function LogDialog({
   const [error, setError] = useState<string | null>(null);
   // The footer sits outside the form in Dialog, so submit reaches it by form id.
   const formId = useId();
+  const t = useT();
 
   // Keep free text single-line and pipe-free BEFORE it leaves the client
   // (the API's cell() normalizes again server-side — defense in depth): the
@@ -54,26 +70,26 @@ export function LogDialog({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(typeof j.error === "string" ? j.error : "Could not log the follow-up.");
+        setError(typeof j.error === "string" ? j.error : t("Could not log the follow-up."));
         setSaving(false);
         return;
       }
       onLogged();
       onClose();
     } catch {
-      setError("Could not log the follow-up.");
+      setError(t("Could not log the follow-up."));
       setSaving(false);
     }
   };
 
-  const optional = <span className="font-normal text-faint">(optional)</span>;
+  const optional = <span className="font-normal text-faint">{t("(optional)")}</span>;
 
   return (
     <Dialog
       open
       onClose={onClose}
       size="md"
-      title="Log follow-up"
+      title={t("Log follow-up")}
       description={
         <>
           {entry.company} · {entry.role} <span className="text-faint">(#{entry.num})</span>
@@ -82,10 +98,10 @@ export function LogDialog({
       footer={
         <>
           <Button variant="ghost" type="button" onClick={onClose} className="text-muted">
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" form={formId} loading={saving}>
-            Log follow-up
+            {t("Log follow-up")}
           </Button>
         </>
       }
@@ -93,26 +109,26 @@ export function LogDialog({
       <form id={formId} onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Input
-            label="Date"
+            label={t("Date")}
             type="date"
             required
             value={date}
             max={localISODate()}
             onChange={(e) => setDate(e.target.value)}
           />
-          <Select label="Channel" value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
+          <Select label={t("Channel")} value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
             {CHANNELS.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {translateChannel(t, c)}
               </option>
             ))}
           </Select>
         </div>
         <Input
-          label={<>Contact {optional}</>}
+          label={<>{t("Contact")} {optional}</>}
           value={contact}
           onChange={(e) => setContact(e.target.value)}
-          placeholder="who you reached out to"
+          placeholder={t("who you reached out to")}
           list={entry.contacts.length ? `co-contacts-${entry.num}` : undefined}
         />
         {entry.contacts.length > 0 && (
@@ -125,11 +141,11 @@ export function LogDialog({
           </datalist>
         )}
         <Textarea
-          label={<>Notes {optional}</>}
+          label={<>{t("Notes")} {optional}</>}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={3}
-          placeholder="what you said, what you're waiting on…"
+          placeholder={t("what you said, what you're waiting on…")}
           className="resize-none"
         />
         {error && (

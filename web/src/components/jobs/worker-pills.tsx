@@ -10,10 +10,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { layoutMove, listItem } from "@/components/ui/motion";
 import { workerDetailsLabel, workerIdentity } from "@/lib/worker-feedback.mjs";
 import { cn } from "@/lib/cn";
+import { useT } from "@/components/i18n-provider";
 
 // Collapsed "worker" pills in the sidebar — each the shared <WorkerCard> wrapped
 // in a Link to its detail. Same component the assistant chat renders inline.
 export function WorkerPills() {
+  const t = useT();
   const { jobs, removeJob, clearFinished } = useJobs();
   const pathname = usePathname();
   if (jobs.length === 0) return null;
@@ -23,13 +25,13 @@ export function WorkerPills() {
   return (
     <div className="mt-4 border-t border-border pt-3">
       <div className="mb-2 flex items-center gap-2 px-1">
-        <span className="eyebrow text-2xs font-semibold text-muted">Workers</span>
-        {running > 0 && <span className="text-2xs tabular-nums text-brand-text">{running} running</span>}
+        <span className="eyebrow text-2xs font-semibold text-muted">{t("Workers")}</span>
+        {running > 0 && <span className="text-2xs tabular-nums text-brand-text">{t("{n} running", { n: running })}</span>}
         <Link
           href="/jobs"
           className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "ml-auto text-faint")}
-          title="History"
-          aria-label="Worker history"
+          title={t("History")}
+          aria-label={t("Worker history")}
         >
           <History aria-hidden className="size-3.5" />
         </Link>
@@ -38,10 +40,10 @@ export function WorkerPills() {
             variant="ghost"
             size="sm"
             onClick={clearFinished}
-            title="Clear finished"
+            title={t("Clear finished")}
             className="h-auto px-1 text-2xs font-normal text-faint"
           >
-            clear
+            {t("clear")}
           </Button>
         )}
       </div>
@@ -74,7 +76,7 @@ export function WorkerPills() {
                         type="button"
                         onClick={() => removeJob(j.id)}
                         className="relative z-10 -m-1.5 grid size-6 place-items-center rounded-md text-faint opacity-0 focus-ring transition-opacity duration-150 ease-out group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 max-md:opacity-100"
-                        aria-label={`Dismiss worker: ${workerIdentity(j)}`}
+                        aria-label={t("Dismiss worker: {name}", { name: workerIdentity(j) })}
                       >
                         <X aria-hidden className="size-3" />
                       </button>

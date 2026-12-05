@@ -460,7 +460,8 @@ export function computePortalRecommendations(portalsContent, scanContent, health
     if (produced.has(key) && h.streak >= threshold) {
       // A 429 does not mean the slug changed. Slug guidance stays for the
       // other failures, where the board itself may have moved.
-      const recommendation = h.status === 'rate_limit'
+      // verify-portals.mjs writes `rate_limit`, scan.mjs writes `rate_limited`.
+      const recommendation = h.status === 'rate_limit' || h.status === 'rate_limited'
         ? 'Retry later or reduce request frequency before considering removal; a rate limit does not prove the slug is wrong.'
         : 'Verify reachability and find the current ATS slug before considering removal; failures do not prove closure.';
       buckets.rotted.push({ ...row, recommendation });

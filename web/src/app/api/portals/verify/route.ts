@@ -1,7 +1,7 @@
 import { coreProfileEnv } from "@/lib/core/profile-path.mjs";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { careerOpsRoot, portalsConfigPath, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { portalsConfigPath, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 
 export const runtime = "nodejs";
@@ -20,7 +20,6 @@ const STATUS: Record<string, "live" | "empty" | "broken" | "skipped"> = {
 };
 
 export async function GET() {
-  const root = careerOpsRoot();
   const verifyPortals = rootScript("verify-portals");
   if (!fs.existsSync(verifyPortals)) {
     return Response.json({ available: false, configured: false, companies: [] });

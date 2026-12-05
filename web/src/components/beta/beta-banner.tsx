@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/field";
 import { collect, fingerprint, issueBody, issueUrl, type Diag } from "@/lib/report/report";
 import { searchIssues } from "@/lib/beta/issue-search.mjs";
 import { Modal } from "@/components/ui/modal";
+import { useT } from "@/components/i18n-provider";
 import "@/lib/report/logbuf"; // install the client error ring-buffer (side-effect)
 
 type SimilarIssue = { number: number; title: string; url: string };
@@ -30,6 +31,7 @@ const findSimilar = (q: string) => searchIssues(q, REPO, fetch);
 // telemetry to any server (local-first / firewall) — the user reviews the exact,
 // PII-scrubbed payload (preview-then-confirm) and clicks to open the issue himself.
 export function BetaBanner({ rail = false }: { rail?: boolean }) {
+  const t = useT();
   const [meta, setMeta] = useState<Meta | null>(null);
   const [open, setOpen] = useState(false);
   const [desc, setDesc] = useState("");
@@ -96,14 +98,14 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
             {meta.version} · {meta.channel}
           </p>
           <Button variant="soft" size="sm" onClick={openReport} className="w-full">
-            <Bug aria-hidden className="size-3" /> Report a bug
+            <Bug aria-hidden className="size-3" /> {t("Report a bug")}
           </Button>
         </div>
       ) : (
         <>
           {/* bottom-5 left-5 mirrors Ask's bottom-5 right-5; z-40 keeps it under the mobile drawer (z-60) and dialogs. The sidebar has no room for it below md, where the aside is hidden. */}
           {/* h-10 matches Ask's 40px. Under sm the button alone is the face (44px, like Ask): the full pill collides with Ask on one row, and the version still reaches the report via the Dialog title and issue body. */}
-          <aside aria-label="Pre-release build" className="fixed bottom-5 left-5 z-40 flex h-10 items-center gap-2 rounded-md border border-brand/30 bg-surface/90 px-3 text-xs shadow-raised backdrop-blur-md max-sm:h-auto max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none max-sm:backdrop-blur-none md:hidden">
+          <aside aria-label={t("Pre-release build")} className="fixed bottom-5 left-5 z-40 flex h-10 items-center gap-2 rounded-md border border-brand/30 bg-surface/90 px-3 text-xs shadow-raised backdrop-blur-md max-sm:h-auto max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none max-sm:backdrop-blur-none md:hidden">
             <span className="flex items-center gap-1.5 font-medium text-brand-text max-sm:hidden">
               <span aria-hidden className="size-1.5 rounded-full bg-brand motion-safe:animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_3]" />{" "}
               <span>
@@ -112,7 +114,7 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
             </span>
             {meta.sha && <span className="hidden font-mono text-faint sm:inline">{meta.sha}</span>}
             <Button variant="soft" size="sm" onClick={openReport} className="ml-1 max-sm:ml-0">
-              <Bug aria-hidden className="size-3" /> Report a bug
+              <Bug aria-hidden className="size-3" /> {t("Report a bug")}
             </Button>
           </aside>
         </>
@@ -125,13 +127,13 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
           size="lg"
           title={
             <span className="flex items-center gap-2">
-              <Bug aria-hidden className="size-4 text-brand-text" /> Report a bug · {diag.channel}
+              <Bug aria-hidden className="size-4 text-brand-text" /> {t("Report a bug")} · {diag.channel}
             </span>
           }
           footer={
             <>
               <Button variant="ghost" onClick={() => setOpen(false)}>
-                Cancel
+                {t("Cancel")}
               </Button>
               <a
                 href={issueUrl(diag, desc)}
@@ -140,7 +142,7 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
                 onClick={() => setOpen(false)}
                 className={buttonVariants()}
               >
-                <Bug aria-hidden className="size-4" /> Open GitHub issue
+                <Bug aria-hidden className="size-4" /> {t("Open GitHub issue")}
               </a>
             </>
           }
@@ -151,7 +153,7 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
             rows={4}
             data-autofocus
             aria-label="What went wrong"
-            placeholder="What were you doing, and what went wrong?"
+            placeholder={t("What were you doing, and what went wrong?")}
             className="resize-none"
           />
           {desc.trim().split(/\s+/).length >= 3 && (

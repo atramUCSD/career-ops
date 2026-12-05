@@ -12,6 +12,7 @@ import { CostBadge } from "@/components/cost/cost-badge";
 import { cn } from "@/lib/cn";
 import { formatRunCostEstimate } from "@/lib/run-cost-estimate.mjs";
 import { EvaluationOptions } from "@/components/evaluation-options";
+import { useT } from "@/components/i18n-provider";
 
 export type ShortItem = { url: string; company: string; role: string };
 
@@ -63,6 +64,8 @@ function batchLine(batch: PrepBatch): string {
 // answers) behind the per-application review gate — nothing here submits, ever.
 export function ShortlistTray({
   items,
+  scoreCount,
+  reviewCount,
   sections,
   onSectionsChange,
   estimate,
@@ -76,6 +79,8 @@ export function ShortlistTray({
   onPrepare,
 }: {
   items: ShortItem[];
+  scoreCount: number;
+  reviewCount: number;
   sections: string[];
   onSectionsChange: (next: string[]) => void;
   estimate: { tokens?: number; usd?: number };
@@ -88,12 +93,13 @@ export function ShortlistTray({
   onScore: () => void;
   onPrepare: () => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<null | "score" | "prepare">(null);
   if (items.length === 0) return null;
 
-  const n = items.length;
-  const costText = formatRunCostEstimate(estimate, "No estimate for this selection yet");
+  const canScore = scoreCount > 0;
+  const costText = formatRunCostEstimate(estimate, t("No estimate for this selection yet"));
   const prepCostText = formatRunCostEstimate(prepEstimate);
 
   return (
@@ -101,7 +107,7 @@ export function ShortlistTray({
       {/* mirrors the page container so the tray lines up with the left-aligned list above it */}
       <div className="mx-auto max-w-6xl sm:px-6">
         <div className="max-w-3xl border-t border-border bg-surface shadow-raised sm:rounded-2xl sm:border">
-          {confirming === "score" && (
+          {canScore && confirming === "score" && (
             <div className="max-h-[55vh] overflow-y-auto border-b border-border px-3 py-3 sm:px-4">
               <EvaluationOptions sections={sections} onChange={onSectionsChange} />
             </div>
@@ -132,7 +138,7 @@ export function ShortlistTray({
                       variant="ghost"
                       size="icon-sm"
                       onClick={() => onRemove(it.url)}
-                      aria-label={`Remove ${it.company}`}
+                      aria-label={t("Remove {company}", { company: it.company })}
                       className="text-faint focus-ring-inset"
                     >
                       <X aria-hidden className="size-4" />
@@ -157,12 +163,12 @@ export function ShortlistTray({
                 aria-hidden
                 className={cn("size-4 text-muted motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out", open && "rotate-180")}
               />
-              Shortlist <span className="tabular-nums text-brand-text">({n})</span>
+              {t("Shortlist")} <span className="tabular-nums text-brand-text">({items.length})</span>
             </Button>
 
             {open && (
               <Button variant="ghost" size="sm" onClick={onClear} className="text-faint">
-                Clear
+                {t("Clear")}
               </Button>
             )}
 
@@ -170,33 +176,43 @@ export function ShortlistTray({
               {prep.running ? (
                 <span className="inline-flex items-center gap-2 text-xs text-muted">
                   <Loader2 aria-hidden className="size-3.5 text-brand motion-safe:animate-spin" />
-                  <span className="max-w-64 truncate">{prep.label || "Preparing…"}</span>
+                  <span className="max-w-64 truncate">{prep.label || t("Preparing…")}</span>
                 </span>
               ) : confirming === "score" ? (
-                <ConfirmScore n={n} costText={costText} hasCli={hasCli} onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); onScore(); }} />
+                <ConfirmScore n={scoreCount} costText={costText} hasCli={hasCli} onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); onScore(); }} />
               ) : confirming === "prepare" ? (
-                <ConfirmPrepare n={n} costText={prepCostText} batchText={batchLine(batch)} hasCli={hasCli} onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); onPrepare(); }} />
+                <ConfirmPrepare n={items.length} costText={prepCostText} batchText={batchLine(batch)} hasCli={hasCli} onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); onPrepare(); }} />
               ) : (
                 <>
                   <Button variant="soft" onClick={() => setConfirming("prepare")}>
                     <FileText aria-hidden className="size-4" />
-                    <span>Prepare {n}</span>
+                    <span>{t("Prepare {n}", { n: items.length })}</span>
                     <span className="hidden text-xs font-normal sm:inline">· {batchLine(batch)} · {prepCostText}</span>
                   </Button>
-                  <Button onClick={() => setConfirming("score")}>
-                    <Sparkles aria-hidden className="size-4" />
-                    <span>Score {n}</span>
-                    <span className="hidden text-xs font-normal sm:inline">· {costText}</span>
-                  </Button>
+                  {canScore && (
+                    <Button onClick={() => setConfirming("score")}>
+                      <Sparkles aria-hidden className="size-4" />
+                      <span>{t("Score {n}", { n: scoreCount })}</span>
+                      <span className="hidden text-xs font-normal sm:inline">· {costText}</span>
+                    </Button>
+                  )}
                 </>
               )}
             </div>
           </div>
+          {reviewCount > 0 && (
+            <p role="status" className="px-3 pb-2 text-xs text-muted sm:px-4">
+              {t(reviewCount === 1 ? "{n} posting needs review. Open the stopped evaluations from the inbox." : "{n} postings need review. Open the stopped evaluations from the inbox.", { n: reviewCount })}
+            </p>
+          )}
+          {!canScore && reviewCount === 0 && (
+            <p className="px-3 pb-2 text-xs text-muted sm:px-4">{t("No shortlist postings are ready to score.")}</p>
+          )}
 
           {/* cost line — always visible on mobile (where it doesn't fit in the buttons) */}
           <div className="flex items-center gap-2 border-t border-border/60 px-3 py-1.5 text-2xs text-muted sm:hidden">
             <CostBadge kind="spend" size="xs" />
-            <span>Score {costText} · Prepare {prepCostText} — the only steps that spend</span>
+            <span>{canScore ? t("Score {cost} · Prepare {prep} — the only steps that spend", { cost: costText, prep: prepCostText }) : t("Prepare {prep} — the only step that spends", { prep: prepCostText })}</span>
           </div>
 
           {/* finished-batch summary (latched from the stream's done/error event) */}
@@ -213,14 +229,15 @@ export function ShortlistTray({
 
 // Shown in place of either confirm when no agent CLI is configured.
 function NoCli({ onCancel }: { onCancel: () => void }) {
+  const t = useT();
   return (
     <div className="flex items-center gap-2 text-xs">
-      <span className="text-muted">No AI configured.</span>
+      <span className="text-muted">{t("No AI configured.")}</span>
       <Link href="/config" className={buttonVariants({ variant: "soft", size: "sm" })}>
-        <Settings aria-hidden className="size-3.5" /> Set up
+        <Settings aria-hidden className="size-3.5" /> {t("Set up")}
       </Link>
       <Button variant="ghost" size="sm" onClick={onCancel} className="text-faint">
-        Cancel
+        {t("Cancel")}
       </Button>
     </div>
   );
@@ -239,15 +256,16 @@ function ConfirmScore({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const t = useT();
   if (!hasCli) return <NoCli onCancel={onCancel} />;
   return (
     <div className="flex items-center gap-2">
       <span className="hidden items-center gap-1 text-2xs text-muted sm:inline-flex">
         <Coins aria-hidden className="size-3.5 text-brand" /> {costText}
       </span>
-      <Button onClick={onConfirm}>Score {n} now</Button>
+      <Button onClick={onConfirm}>{t("Score {n} now", { n })}</Button>
       <Button variant="ghost" size="sm" onClick={onCancel} className="text-faint">
-        Cancel
+        {t("Cancel")}
       </Button>
     </div>
   );
@@ -272,13 +290,14 @@ function ConfirmPrepare({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const t = useT();
   if (!hasCli) return <NoCli onCancel={onCancel} />;
   if (n > PREPARE_MAX) {
     return (
       <div className="flex items-center gap-2 text-xs">
-        <span className="text-muted">Max {PREPARE_MAX} per batch — trim the shortlist first.</span>
+        <span className="text-muted">{t("Max {n} per batch — trim the shortlist first.", { n: PREPARE_MAX })}</span>
         <Button variant="ghost" size="sm" onClick={onCancel} className="text-faint">
-          Cancel
+          {t("Cancel")}
         </Button>
       </div>
     );
@@ -288,9 +307,9 @@ function ConfirmPrepare({
       <span className="hidden items-center gap-1 text-2xs text-muted sm:inline-flex">
         <Coins aria-hidden className="size-3.5 text-brand-text" /> {batchText} · {costText}
       </span>
-      <Button onClick={onConfirm}>Prepare {n} now</Button>
+      <Button onClick={onConfirm}>{t("Prepare {n} now", { n })}</Button>
       <Button variant="ghost" size="sm" onClick={onCancel} className="text-faint">
-        Cancel
+        {t("Cancel")}
       </Button>
     </div>
   );

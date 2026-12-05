@@ -14,10 +14,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Switch } from "@/components/ui/field";
 import { CadenceSettings } from "@/components/followups/cadence-settings";
+import { PageFormatSettings } from "@/components/page-format-settings";
 import { TemplatesSection } from "@/components/templates/templates-section";
 import { persistCliId, readSavedCliId } from "@/lib/saved-cli";
 import { keepIfInstalled, pickDefaultInstalled } from "@/lib/cli-pick.mjs";
 import { CONFIG_KEY as STORAGE_KEY, writeConfig } from "@/lib/config-events.mjs";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
 
 type Cli = {
   id: string;
@@ -39,6 +42,7 @@ const PROVIDERS = [
 
 
 export function ConfigForm() {
+  const t = useT();
   const [mode, setMode] = useState<Mode>("cli");
   const [clis, setClis] = useState<Cli[] | null>(null);
   const [cliId, setCliId] = useState<string>("");
@@ -106,17 +110,17 @@ export function ConfigForm() {
 
   return (
     <section id="engine" aria-labelledby="config-engine" className="max-w-3xl scroll-mt-6 max-md:scroll-mt-24">
-      <h2 id="config-engine" className="eyebrow mb-1 text-xs font-semibold text-muted">AI engine</h2>
+      <h2 id="config-engine" className="eyebrow mb-1 text-xs font-semibold text-muted">{t("AI engine")}</h2>
       <p className="mb-3 text-sm text-muted">
-        Run career-ops on your own AI, right on your computer. Your CV and data never leave your machine.
+        {t("Run career-ops on your own AI, right on your computer. Your CV and data never leave your machine.")}
       </p>
       <div className="grid gap-2 sm:grid-cols-3">
         <ModeCard
           active={mode === "cli"}
           onClick={() => setMode("cli")}
           icon={Terminal}
-          title="Use an AI tool you have"
-          hint="Recommended"
+          title={t("Use an AI tool you have")}
+          hint={t("Recommended")}
         />
       </div>
 
@@ -124,23 +128,25 @@ export function ConfigForm() {
         {mode === "cli" && (
           <div>
             <p className="mb-1 text-sm text-muted">
-              career-ops uses an AI tool you already have — signed in, your own usage, nothing to paste.
+              {t("career-ops uses an AI tool you already have — signed in, your own usage, nothing to paste.")}
             </p>
-            <p className="mb-3 text-xs text-faint">Works with Claude Code, Codex, OpenCode and more — free ones work great.</p>
+            <p className="mb-3 text-xs text-faint">{t("Works with Claude Code, Codex, OpenCode and more — free ones work great.")}</p>
             {clis === null ? (
               <div className="flex items-center gap-2 text-sm text-muted">
-                <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" /> Checking what&apos;s on your computer…
+                <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" /> {t("Checking what's on your computer…")}
               </div>
             ) : installed.length === 0 ? (
               <Card inset className="border-dashed text-sm text-muted">
-                No AI tool yet? Free options like <span className="text-foreground">OpenCode</span> with Qwen or GLM work great.{" "}
+                {rich(t("No AI tool yet? Free options like <b>OpenCode</b> with Qwen or GLM work great."), {
+                  b: (c) => <span className="text-foreground">{c}</span>,
+                })}{" "}
                 <a
                   href="https://career-ops.org/docs/free-ai-engine"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-0.5 rounded-md text-brand-text hover:underline focus-ring"
                 >
-                  Get one free <ExternalLink aria-hidden className="size-3" />
+                  {t("Get one free")} <ExternalLink aria-hidden className="size-3" />
                 </a>
               </Card>
             ) : (
@@ -198,17 +204,18 @@ export function ConfigForm() {
                         href={c.url}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label={`Install ${c.name}`}
+                        aria-label={t("Install {name}", { name: c.name })}
                         className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md text-xs text-brand-text hover:underline focus-ring max-sm:min-h-11"
                       >
-                        Install <ExternalLink aria-hidden className="size-3" />
+                        {t("Install")} <ExternalLink aria-hidden className="size-3" />
                       </a>
                     </div>
                   );
                 })}
                 <p className="mt-2 text-2xs leading-relaxed text-faint">
-                  Best on <span className="text-muted">Claude Code</span> (live progress, the agentic apply + AI search,
-                  reliable evaluation persistence). Other CLIs work for the core flows with reduced features.
+                  {rich(t("Best on <b>Claude Code</b> (live progress, the agentic apply + AI search, reliable evaluation persistence). Other CLIs work for the core flows with reduced features."), {
+                    b: (c) => <span className="text-muted">{c}</span>,
+                  })}
                 </p>
               </div>
             )}
@@ -217,8 +224,8 @@ export function ConfigForm() {
 
         {mode === "key" && (
           <div className="space-y-4">
-            <Field label="Provider">
-              <div role="group" aria-label="Provider" className="grid gap-2 sm:grid-cols-2">
+            <Field label={t("Provider")}>
+              <div role="group" aria-label={t("Provider")} className="grid gap-2 sm:grid-cols-2">
                 {PROVIDERS.map((p) => (
                   <Button
                     key={p.id}
@@ -234,8 +241,8 @@ export function ConfigForm() {
               </div>
             </Field>
             <Input
-              label="Paste an AI key"
-              hint="Bring a key from OpenAI, Anthropic, and others. Stored only in this browser — never sent anywhere but your chosen provider."
+              label={t("Paste an AI key")}
+              hint={`${t("Bring a key from OpenAI, Anthropic, and others.")} ${t("Stored only in this browser — never sent anywhere but your chosen provider.")}`}
               type="password"
               mono
               value={apiKey}
@@ -248,32 +255,33 @@ export function ConfigForm() {
 
         {mode === "manual" && (
           <Card inset className="border-dashed text-sm text-muted">
-            The easiest way in — no keys, nothing to set up. On the roadmap.
+            {t("The easiest way in — no keys, nothing to set up. On the roadmap.")}
           </Card>
         )}
       </div>
 
-      <h2 className="eyebrow mt-8 mb-3 text-xs font-semibold text-muted">Appearance</h2>
+      <h2 className="eyebrow mt-8 mb-3 text-xs font-semibold text-muted">{t("Appearance")}</h2>
       <Card inset className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">Company logos</p>
+          <p className="text-sm font-medium text-foreground">{t("Company logos")}</p>
           <p className="mt-0.5 text-xs text-faint">
-            Show each company&apos;s real logo. Fetched once through your local server and cached on
-            disk — only the employer domain is sent to a third party. Off = colored monograms only.
+            {t("Show each company's real logo. Fetched once through your local server and cached on disk — only the employer domain is sent to a third party. Off = colored monograms only.")}
           </p>
         </div>
-        <Switch checked={logos} onChange={setLogos} label="Company logos" />
+        <Switch checked={logos} onChange={setLogos} label={t("Company logos")} />
       </Card>
 
       <div className="mt-4 flex items-center gap-3">
         <Button type="button" onClick={save}>
           {saved ? <Check aria-hidden className="size-4" /> : null}
-          {saved ? "Saved" : "Save config"}
+          {saved ? t("Saved") : t("Save config")}
         </Button>
-        <span className="text-xs text-faint">Local-first · on our roadmap</span>
+        <span className="text-xs text-faint">{t("Local-first · on our roadmap")}</span>
       </div>
 
       <CadenceSettings />
+
+      <PageFormatSettings />
 
       <TemplatesSection kind="cv" />
 
