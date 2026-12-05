@@ -45,6 +45,12 @@ npm run ui -- --no-open
 
 ---
 
+## Remote access
+
+For your own phone or laptop, prefer `tailscale serve --bg 3000` over `--host`: the socket stays on loopback, and the launcher detects the tailnet name at startup and lets the request guard answer for it. See "Reaching it from your other devices" in `web/README.md`.
+
+---
+
 ## Process Lifecycle & Architecture
 
 - **Canonical Data Root Resolution**: The launcher resolves the user data directory using `path-resolver.mjs` (`CAREER_OPS_ROOT` / `CAREER_OPS_DATA_DIR` / `.career-ops-data`), ensuring the web application reads and writes user-layer files according to the Data Contract.

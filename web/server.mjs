@@ -17,6 +17,7 @@ import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planNextRun } from "./src/lib/bind-host.mjs";
+import { tailnetHost } from "./src/lib/tailnet-host.mjs";
 
 const requireHere = createRequire(import.meta.url);
 const [command, ...extra] = process.argv.slice(2);
@@ -68,6 +69,18 @@ if (plan.hostFlagSupplied) {
   }
 } else {
   console.error(`career-ops web: binding ${plan.bindHost} — loopback only.`);
+}
+
+// Host filter only: planNextRun above never sees this variable. Any value set
+// by the caller, empty included, replaces detection, which is the off switch.
+if (process.env.CAREER_OPS_PROXY_HOSTS === undefined) {
+  const tailnet = tailnetHost();
+  if (tailnet) {
+    process.env.CAREER_OPS_PROXY_HOSTS = tailnet;
+    console.error(
+      `career-ops web: also answering as ${tailnet} for Tailscale Serve (\`tailscale serve --bg 3000\`); bind unchanged.`,
+    );
+  }
 }
 
 // next's declared entry, not the private dist path: node_modules/.bin/next is a

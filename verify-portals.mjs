@@ -1034,10 +1034,16 @@ export async function verifyPortalsFile(
 }
 
 const ICON = { live: '✅', empty: '🟡', missing: '❌', skipped: '➖' };
+// A 429, a 5xx or a network failure says nothing about the board's address:
+// the scan reads the same board fine on its own schedule. These rows get their
+// own icon so the Portals page does not call them broken.
+const TRANSIENT_ICON = '⏳';
+const TRANSIENT_KINDS = new Set(['rate_limited', 'network', 'server']);
 
 const ERROR_KIND_LABEL = {
   slug_gone: 'slug not found',
   auth: 'auth blocked',
+  rate_limited: 'rate limited',
   network: 'network error',
   server: 'server error',
   rate_limit: 'rate limited',
@@ -1046,7 +1052,7 @@ const ERROR_KIND_LABEL = {
 
 export function printResults(results) {
   for (const r of results) {
-    const icon = ICON[r.status] || '?';
+    const icon = r.status === 'missing' && TRANSIENT_KINDS.has(r.errorKind) ? TRANSIENT_ICON : ICON[r.status] || '?';
     // ATS rows carry ats/slug; provider-layer rows carry the provider id.
     const source = r.ats ? `${r.ats}/${r.slug}` : (r.provider || '?');
     let detail;

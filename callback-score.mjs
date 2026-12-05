@@ -61,9 +61,11 @@
  *   sector: gov                   government / public-sector customer bonus
  *   onsite_within: california | { name, places, states }
  *                                 onsite outside this region gates
- *   segments: [{ name, match, pool, why }]
+ *   segments: [{ name, match, pool, why, gate }]
  *                                 location buckets, first match wins; an entry
- *                                 with no `match` is the catch-all
+ *                                 with no `match` is the catch-all; `gate: true`
+ *                                 blocks its rows unless the description says
+ *                                 remote or travel at or under LOW_TRAVEL_PCT
  *
  * UNTRUSTED CONTENT: description text is pattern-matched for facts, never
  * followed as instruction.
@@ -89,9 +91,11 @@ export const SIGNALS = [
   { id: 'degree', label: 'Degree demand', floor: 0.85, range: '×0.85', reads: 'a required degree one step above the one in scoring.degree' },
   { id: 'level', label: 'Seniority alignment', floor: 0.55, range: '×0.55 – ×1.00', reads: 'seniority and people-management words in the title vs the target level' },
   { id: 'fresh', label: 'Posting freshness', floor: 0.6, range: '×0.60 – ×1.00', reads: 'days since the board published it' },
-  { id: 'pool', label: 'Applicant-pool proxy', floor: 0.8, range: '×0.80 – ×1.00', reads: 'the location segment (scoring.segments) as a proxy for how many people are applying' },
+  { id: 'pool', label: 'Applicant-pool proxy', floor: 0.6, range: '×0.60 – ×1.00', reads: 'the location segment (scoring.segments) as a proxy for how many people are applying' },
   { id: 'volume', label: 'Employer posting volume', floor: 0.95, range: '×0.95', reads: 'how many reqs this employer has open in the pipeline' },
-  { id: 'repost', label: 'Repost pattern', floor: 0.92, range: '×0.92', reads: 'same company and title surfaced under more than one URL' },
+  { id: 'repost', label: 'Repost pattern', floor: 0.75, range: '×0.75 – ×0.85', reads: 'same company and title surfaced under three or more URLs; applied past the timing floor so it always bites' },
+  { id: 'nopay', label: 'No pay listed', floor: 1, range: '×1.00', reads: 'neither the description nor the posting states a salary — flagged, never dropped' },
+  { id: 'cap', label: 'Unread cap', floor: 1, range: 'to 41', reads: 'a row scored without its description is capped one point under strong' },
   { id: 'family', label: 'Title family only', floor: 1, range: '×0.15 – ×0.62', reads: 'the title against target_roles, for a profile without scoring.hats — the description still feeds the gates and modifiers' },
   { id: 'nojd', label: 'No description read', floor: 1, range: '×0.15 – ×0.62', reads: 'the fallback when the posting could not be fetched — title family only, capped below any confirmed two-hat match' },
 ];
@@ -174,6 +178,7 @@ export function segmentsOf(profile = {}) {
     re: s.match ? new RegExp(s.match, 'i') : null,
     mult: Number.isFinite(Number(s.pool)) ? Number(s.pool) : 1,
     why: s.why || String(s.name),
+    gate: s.gate === true,
   }));
   const fallback = all.find(s => !s.re) || { name: OTHER, re: null, mult: 1, why: 'no home metro in the profile' };
   return { list: all.filter(s => s.re), fallback };
@@ -233,6 +238,11 @@ export function inRegion(loc, region) {
   return /,/.test(t) ? false : null;       // 'Austin, Texas' resolves; a bare word does not
 }
 
+// A relocation the profile will not make is still worth seeing when the job is
+// remote in practice: the description says remote, or the travel it asks for is
+// at most this share.
+const LOW_TRAVEL_PCT = 25;
+
 /** Held-level ladders. A requirement above the held rung is what costs. */
 const CLEARANCE_RANK = { none: 0, secret: 1, ts_sci: 2 };
 const DEGREE_RANK = { bachelor: 1, master: 2, phd: 3 };
@@ -242,8 +252,16 @@ const DEGREE_RANK = { bachelor: 1, master: 2, phd: 3 };
  * description never gate — an unread JD is missing evidence, not a reason to
  * bury a posting.
  */
-function gateOf(f, walkAway, loc, title, rules) {
+function gateOf(f, walkAway, loc, title, rules, relocates = false) {
   const tsSciStop = rules.clearance < CLEARANCE_RANK.ts_sci;
+  // The one gate an unread description does trigger: the profile asked for
+  // relocations to stay out unless the description shows they are remote. The
+  // gate lifts on its own once enrich-jd reads a posting that says so.
+  if (relocates && !(f && (f.remote === 'remote' || (f.travel !== null && f.travel <= LOW_TRAVEL_PCT)))) {
+    const where = String(loc || '').trim() || 'an unlisted city';
+    return f ? `relocation to ${where}, and the description names neither remote nor travel at or under ${LOW_TRAVEL_PCT}%`
+      : `relocation to ${where}, and no description read to show remote or low travel`;
+  }
   // A title that names its own clearance is evidence, and the only evidence
   // there is when the description could not be read. 'Front-End Engineer,
   // TS/SCI with Poly' gates for the same reason the description would.
@@ -299,6 +317,12 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
   // "Cloud Solutions Architect" must not match anything.
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   const primaryTitles = (profile.target_roles?.primary || []).map(norm).filter(Boolean);
+  // Optional ranked tracks below primary, same substring match. Archetype names
+  // rarely appear in a title verbatim ("Developer Relations / Developer
+  // Advocate"), so a track's real title phrasings go here.
+  const tierTitles = ['secondary', 'adjacent'].map(fit => ({
+    fit, titles: (profile.target_roles?.[fit] || []).map(norm).filter(Boolean),
+  }));
   const archetypeTitles = [...fitByArchetype.entries()]
     .map(([name, fit]) => ({ needle: norm(name.split('(')[0]), fit }))
     .filter(a => a.needle);
@@ -312,6 +336,8 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
     const ts = squash(t);
     const hits = p => t.includes(p) || ts.includes(squash(p));
     if (primaryTitles.some(hits)) return 'primary';
+    const tier = tierTitles.find(x => x.titles.some(hits));
+    if (tier) return tier.fit;
     const hit = archetypeTitles.find(a => hits(a.needle));
     return hit ? hit.fit : 'unmatched';
   }
@@ -330,7 +356,7 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
 
   return function scoreRow(row) {
     const signals = [];
-    const add = (id, mult, why) => { if (mult !== 1 || id === 'nojd') signals.push({ id, mult, why }); };
+    const add = (id, mult, why) => { if (mult !== 1 || id === 'nojd' || id === 'nopay') signals.push({ id, mult, why }); };
     const f = factsFor(facts, row.u);
 
     // The TITLE decides the family, and the lane is only the fallback. A lane is
@@ -342,7 +368,7 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
     const family = titleFamily !== 'unmatched' ? titleFamily
       : row.lane !== 'core' ? 'lane' : 'unmatched';
 
-    const gate = gateOf(f, walkAway, row.l, row.t || '', rules);
+    const gate = gateOf(f, walkAway, row.l, row.t || '', rules, poolOf(row.seg).gate);
     if (gate) {
       signals.push({ id: 'gate', mult: 0, why: gate });
       return { score: 0, band: 'blocked', gate, signals, family };
@@ -427,13 +453,22 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
     const reqs = openReqs.get(row.c) || 1;
     if (reqs >= 16) { add('volume', 0.95, `${reqs} open reqs — high-volume poster`); timing *= 0.95; }
 
+    // Outside `timing`: a stale row already sits on the 0.55 floor, where a
+    // repost multiplier inside it would change nothing.
     const dupes = seen.get(`${(row.c || '').toLowerCase()}|${(row.t || '').toLowerCase()}`);
-    if (dupes && dupes.size >= 2) {
-      add('repost', 0.92, `posted ${dupes.size}x — possible evergreen req`);
-      timing *= 0.92;
-    }
+    const repost = !dupes || dupes.size < 3 ? 1 : dupes.size >= 5 ? 0.75 : 0.85;
+    if (repost !== 1) add('repost', repost, `posted ${dupes.size}x — likely evergreen req`);
 
-    const score = Math.max(1, Math.round(100 * fit * Math.max(0.55, timing)));
+    if (!f || (f.comp_low === null && f.comp_high === null)) add('nopay', 1, 'no pay listed — check before applying');
+
+    let score = Math.max(1, Math.round(100 * fit * Math.max(0.55, timing) * repost));
+    // A title-only guess never counts as strong: the digest's strong count is
+    // a promise that someone read the description.
+    const cap = BANDS.find(b => b.id === 'strong').min - 1;
+    if (!f && score > cap) {
+      signals.push({ id: 'cap', mult: cap / score, why: `capped at ${cap} — strong needs a read description` });
+      score = cap;
+    }
     return { score, band: bandOf(score), gate: null, signals, family };
   };
 }
@@ -452,6 +487,7 @@ function factsFor(facts, url) {
     comp_low: num(r.comp_low),
     comp_high: num(r.comp_high),
     remote: r.remote || '',
+    travel: num(r.travel),
     hats: list(r.hats),
     frameworks: list(r.frameworks),
   };
