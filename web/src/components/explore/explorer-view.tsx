@@ -6,8 +6,10 @@ import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { pageFrameWidthClass } from "@/components/page-frame";
 import type { Application, InboxJob } from "@/lib/career-ops";
 import { normalizeTextKey } from "@/lib/core/normalize-text-key.mjs";
+import { matchEvaluatedPosting } from "@/lib/evaluated-posting.mjs";
 import { paramsToFilters, paramsToAi, type ExploreFilters } from "@/lib/explore";
 import { CHINA_PRESET } from "@/lib/employer-preset.mjs";
 import { shouldStartScanOnLoad } from "@/lib/scan-on-load.mjs";
@@ -40,7 +42,7 @@ export function ExplorerView({
 }: {
   seed: { filters: ExploreFilters; seededFrom: string[] };
   inboxUrls: string[];
-  evaluated: { n: string; company: string; role: string }[];
+  evaluated: { n: string; company: string; role: string; url?: string }[];
   rootExists: boolean;
 }) {
   const { filters, setFilters, initFilters, phase, running, offers, discover, loadFresh, status, employerOutcome, error, scannerMissing, mode, setMode, aiIntent, setAiIntent, discoverAI, companiesScanned, companiesAvailable, capHit, droppedNoDate, partial } = useExplore();
@@ -101,13 +103,7 @@ export function ExplorerView({
     const trackedUrls = new Set(inboxUrls);
     return offers.map((o) => {
       const inPipeline = trackedUrls.has(o.url);
-      const c = norm(o.company);
-      const t = norm(o.title);
-      const ev = evaluated.find((a) => {
-        if (norm(a.company) !== c) return false;
-        const ar = norm(a.role);
-        return ar.length > 3 && (t.includes(ar) || ar.includes(t.split(" ").slice(0, 3).join(" ")));
-      });
+      const ev = matchEvaluatedPosting(evaluated, o, norm);
       return { ...o, inPipeline, evaluatedN: ev?.n };
     });
   }, [offers, inboxUrls, evaluated]);
@@ -130,7 +126,7 @@ export function ExplorerView({
     );
 
   return (
-    <div className={scanRunning ? undefined : "mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24"}>
+    <div className={scanRunning ? undefined : cn("mx-auto px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24", pageFrameWidthClass.wide)}>
       {scanRunning && <h1 className="sr-only">Explore</h1>}
       <p role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-sm text-muted empty:hidden">{!isAi && (employerOutcome?.message || (employer && running ? "Scanning selected employers…" : ""))}</p>
       {scanRunning && <DiscoveringState />}
@@ -141,7 +137,6 @@ export function ExplorerView({
           <div className="flex items-center gap-2.5">
             <Compass aria-hidden className="size-6 text-brand-text" />
             <h1 className="font-display text-2xl tracking-tight text-landing">Explore</h1>
-            <span className="eyebrow rounded-md border border-brand/30 bg-brand-soft px-2 py-0.5 text-2xs font-bold text-brand-text">New</span>
           </div>
           <div className="w-full sm:ml-auto sm:w-auto">
             <ExploreModeToggle mode={mode} onChange={setMode} cliConfigured={!!cli.id} />
@@ -239,7 +234,7 @@ export function ExplorerView({
       )}
 
       {showScanList && (
-        <div className={scanRunning ? "relative z-[1] mx-auto max-w-6xl px-4 pb-10 sm:px-6 max-sm:pb-24" : undefined}>
+        <div className={scanRunning ? cn("relative z-[1] mx-auto px-4 pb-10 sm:px-6 max-sm:pb-24", pageFrameWidthClass.wide) : undefined}>
           <ResultsList offers={enriched} />
         </div>
       )}

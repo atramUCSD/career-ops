@@ -38,7 +38,8 @@
  * to the MCP path silently). An empty/near-empty jd-mode extraction is one of
  * those hard errors (`code: "empty_text"`) rather than a successful-looking
  * empty JD — the documented silent fallback only fires if the tool actually
- * reports failure. Reuses liveness-browser.mjs's SSRF host guard and
+ * reports failure. So is a Cloudflare challenge or block page served in place
+ * of the posting (`code: "bot_challenge"`). Reuses liveness-browser.mjs's SSRF host guard and
  * realistic-UA context so it isn't instantly bot-walled.
  */
 
@@ -49,10 +50,13 @@ import { fileURLToPath } from 'url';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid } from './liveness-browser.mjs';
 import { getCareerOpsRoot, getProfilePath } from './path-resolver.mjs';
-import { resolveAtsApi, JD_TEXT_API_ATS, findHimalayasJob } from './liveness-api.mjs';
-import { classifyLiveness } from './liveness-core.mjs';
+import { resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
+import { resolveHimalayasPosting, retrieveHimalayasPosting } from './himalayas-posting.mjs';
+import { fetchJdFromPage } from './lib/jd-page-fetch.mjs';
+import { fetchJson } from './providers/_http.mjs';
+import { classifyLiveness, cloudflareInterstitial } from './liveness-core.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
-import { HTML_TAG_RE } from './providers/_html-to-text.mjs';
+import { HTML_TAG_RE, stripHtmlComments } from './providers/_html-to-text.mjs';
 import { isWorkModelOnly } from './providers/greenhouse.mjs';
 import { buildJobDescriptionText as gemJobText } from './providers/gem.mjs';
 import { buildLocation } from './providers/hirehive.mjs';
@@ -196,7 +200,7 @@ const BLOCK_END_RE = /<\/(p|div|ul|ol|h[1-6]|tr|section|article|blockquote)\s*>/
  */
 export function jdHtmlToText(html) {
   if (typeof html !== 'string' || !html) return '';
-  const stripped = decodeEntities(html)
+  const stripped = stripHtmlComments(decodeEntities(html))
     .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<li[^>]*>/gi, '\n- ')
@@ -363,6 +367,9 @@ export function normalizeAshbyJob(json, jobId, postingUrl, textCap = JD_TEXT_CAP
     url: postingUrl,
     title: compactText(str(job.title), 300),
     text: compactText([meta.join('\n'), body].filter(Boolean).join('\n\n'), textCap),
+    // isListed:false is NOT closure: Ashby serves an unlisted posting by direct
+    // link and it can still take applications. The note in the text is the only
+    // carrier; closure needs independent evidence.
   };
 }
 
@@ -1018,6 +1025,60 @@ async function fetchWorkableJd(resolved, postingUrl, textCap, timeoutMs) {
   }
 }
 
+/** JD-only sources leave the liveness resolver and its classifications unchanged. */
+export function resolveJdApi(url) {
+  const himalayas = resolveHimalayasPosting(url);
+  if (himalayas) return { ats: 'himalayas', apiUrl: himalayas.apiUrl };
+
+  let parsed;
+  try { parsed = new URL(url); } catch { return null; }
+  const bambooHost = /^[a-z0-9][a-z0-9-]*\.bamboohr\.com$/.test(parsed.hostname);
+  if (bambooHost && parsed.protocol === 'https:' && !parsed.port && !parsed.username && !parsed.password) {
+    const posting = /^\/careers\/(\d+)\/?$/.exec(parsed.pathname);
+    if (posting) {
+      const postingPath = parsed.origin + '/careers/' + posting[1];
+      return { ats: 'bamboohr', apiUrl: postingPath + '/detail', postingPath };
+    }
+  }
+
+  return resolveAtsApi(url);
+}
+
+async function fetchBambooHrJd(resolved, url, textCap, timeoutMs) {
+  try {
+    const data = await fetchJson(resolved.apiUrl, {
+      headers: { accept: 'application/json' },
+      redirect: 'error',
+      timeoutMs,
+      maxBytes: 1024 * 1024,
+    });
+    const job = data?.result?.jobOpening;
+    if (job?.jobOpeningStatus !== 'Open' || typeof job.jobOpeningShareUrl !== 'string') return null;
+    const shareUrl = new URL(job.jobOpeningShareUrl);
+    const postingPath = shareUrl.origin + shareUrl.pathname.replace(/\/$/, '');
+    if (shareUrl.username || shareUrl.password || postingPath !== resolved.postingPath) return null;
+    const text = jdHtmlToText(job.description);
+    if (!text) return null;
+    return { url, title: compactText(jdHtmlToText(job.jobOpeningName), 300), text: compactText(text, textCap) };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchHimalayasJd(_resolved, url, textCap, timeoutMs) {
+  const result = await retrieveHimalayasPosting(url, { timeoutMs });
+  if (result.publisherStatus !== 'open') return null;
+  const text = jdHtmlToText(result.job.description);
+  if (!text) return null;
+  return { url, title: compactText(result.job.title, 300), text: compactText(text, textCap) };
+}
+
+function isJobicyPosting(url) {
+  const parsed = new URL(url); // jd mode has already validated the URL.
+  return parsed.protocol === 'https:' && !parsed.port && !parsed.username && !parsed.password
+    && /^(?:www\.)?jobicy\.com$/.test(parsed.hostname) && /^\/jobs\/[a-z0-9-]+\/?$/.test(parsed.pathname);
+}
+
 /**
  * Shape one Gem GraphQL batch answer into a jd-mode result. Pure, same
  * contract as the other normalizers; the posting must be THIS one.
@@ -1060,36 +1121,6 @@ async function fetchGemJd(resolved, postingUrl, textCap, timeoutMs) {
   }
 }
 
-/** Himalayas' listing of this posting in a search answer, as a jd-mode result. */
-export function normalizeHimalayasJob(json, parts, postingUrl, textCap = JD_TEXT_CAP) {
-  const job = findHimalayasJob(json, parts);
-  const body = jdHtmlToText(job?.description);
-  if (!body) return null;
-  return {
-    url: postingUrl,
-    title: compactText(typeof job.title === 'string' ? job.title : '', 300),
-    text: compactText(body, textCap),
-  };
-}
-
-async function fetchHimalayasJd(resolved, postingUrl, textCap, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(resolved.apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    return normalizeHimalayasJob(await res.json(), resolved.parts, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * ats id → fetcher. THE routing table `fetchJdViaKnownApi` dispatches through,
  * exported so the owned test can assert its key set IS `JD_TEXT_API_ATS`.
@@ -1105,6 +1136,8 @@ async function fetchHimalayasJd(resolved, postingUrl, textCap, timeoutMs) {
  * entries rather than widening the shared signature.
  */
 export const JD_FETCHERS = {
+  bamboohr: fetchBambooHrJd,
+  himalayas: fetchHimalayasJd,
   workable: fetchWorkableJd,
   'workable-short': fetchWorkableJd,
   workday: (resolved, url, textCap, timeoutMs) =>
@@ -1122,7 +1155,6 @@ export const JD_FETCHERS = {
   'zoho-recruit': (resolved, url, textCap, timeoutMs) =>
     fetchZohoJd(resolved.apiUrl, resolved.parts.id, url, textCap, timeoutMs),
   gem: fetchGemJd,
-  himalayas: fetchHimalayasJd,
   ultipro: (resolved, url, textCap, timeoutMs) =>
     fetchUltiproJd(resolved.apiUrl, resolved.parts.id, url, textCap, timeoutMs),
   hirehive: (resolved, url, textCap, timeoutMs) =>
@@ -1145,7 +1177,7 @@ export const JD_FETCHERS = {
  *   caller should fall through to a browser-backed read.
  */
 export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs = WORKDAY_TIMEOUT_MS) {
-  const resolved = resolveAtsApi(url);
+  const resolved = resolveJdApi(url);
   if (!resolved || !JD_TEXT_API_ATS.has(resolved.ats)) return null;
   const fetcher = JD_FETCHERS[resolved.ats];
   if (!fetcher) return null;
@@ -1159,6 +1191,25 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
   const budgetMs = resolved.timeoutMs || timeoutMs;
   const result = await fetcher(resolved, url, textCap, budgetMs);
   return result ? { ...result, ats: resolved.ats } : null;
+}
+
+/**
+ * A Cloudflare challenge or block page served in place of the posting, as a
+ * jd-mode failure, or null. Pure — exported for tests.
+ *
+ * jdFailure() never rejects a result above the length floor, and a
+ * site-branded challenge body clears it (#6713: 838 characters, "Humans
+ * only"), so the interstitial was emitted as the JD. Cloudflare titles the page
+ * itself, and archive-posting.mjs refuses the same pages by that title on an
+ * HTTP error (#6724). `bot_challenge` is the code liveness gives the same wall.
+ *
+ * @param {{ status?: number, pageTitle?: string, url?: string }} page
+ */
+export function challengeFailure({ status = 0, pageTitle = '', url = '' } = {}) {
+  if (!(status >= 400)) return null;
+  const kind = cloudflareInterstitial(pageTitle);
+  if (!kind) return null;
+  return { error: `HTTP ${status} Cloudflare ${kind} ("${String(pageTitle).trim()}"), not the posting`, code: 'bot_challenge', url };
 }
 
 /**
@@ -1211,7 +1262,7 @@ function emitJd(result, maxChars) {
   }
   // bodyText exists only for jdFailure(); drop it so the documented success
   // shape `{ url, title, text }` is unchanged.
-  const { bodyText: _bodyText, ...emitted } = result;
+  const { bodyText: _bodyText, closed: _closed, evidence: _evidence, ...emitted } = result;
   process.stdout.write(JSON.stringify(emitted));
 }
 
@@ -1408,7 +1459,9 @@ export async function readDom(page) {
     const fullBody = document.body?.innerText || '';
     const bodyText = fullBody.length > 4000 ? `${fullBody.slice(0, 2000)}\n…\n${fullBody.slice(-2000)}` : fullBody;
 
-    return { title, text, anchors, jsonLdDescription, jsonLdTitle, bodyText };
+    // The document's own title, which `title` above passes over for an <h1>:
+    // challengeFailure() reads it.
+    return { title, text, anchors, jsonLdDescription, jsonLdTitle, bodyText, pageTitle: document.title || '' };
   });
 }
 
@@ -1458,11 +1511,24 @@ async function main() {
       emitJd(apiResult, maxChars);
       return;
     }
+    // Jobicy exposes its description as structured data on the posting page.
+    if (isJobicyPosting(url)) {
+      const result = await fetchJdFromPage(url, maxChars, timeout);
+      if (result?.closed) {
+        console.error(JSON.stringify({ error: result.evidence, code: 'unavailable', url }));
+        process.exitCode = 1;
+        return;
+      }
+      if (result) {
+        emitJd({ url, title: result.title, text: result.text }, maxChars);
+        return;
+      }
+    }
   }
 
   let chromium;
   try {
-    ({ chromium } = await import('playwright'));
+    ({ chromium } = await import('./lib/hardened-chromium.mjs'));
   } catch {
     console.error(JSON.stringify({ error: 'playwright not installed', code: 'no_playwright' }));
     process.exit(1);
@@ -1481,7 +1547,7 @@ async function main() {
       return route.continue();
     });
     const page = await context.newPage();
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
     await page.waitForTimeout(HYDRATION_WAIT_MS); // let SPAs hydrate
 
     // Belt-and-suspenders: never emit content read from a private final URL.
@@ -1497,7 +1563,13 @@ async function main() {
     if (mode === 'listing') {
       process.stdout.write(JSON.stringify(normalizeListing(raw.anchors, finalUrl, max)));
     } else {
-      emitJd(normalizeJd(raw, finalUrl, maxChars), maxChars);
+      const challenge = challengeFailure({ status: response?.status() ?? 0, pageTitle: raw.pageTitle, url: finalUrl });
+      if (challenge) {
+        console.error(JSON.stringify(challenge));
+        process.exitCode = 1;
+      } else {
+        emitJd(normalizeJd(raw, finalUrl, maxChars), maxChars);
+      }
     }
   } catch (err) {
     console.error(JSON.stringify({ error: `navigation error: ${String(err.message).split('\n')[0]}`, code: 'navigation_error' }));

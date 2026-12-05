@@ -74,7 +74,7 @@ export function resultCount(html) {
 }
 
 /** @param {string} s */
-const text = s => decodeEntities(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const text = s => decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
 
 /**
  * Parses result cards into Jobs. Rows without a numeric Job Control or a

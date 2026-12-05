@@ -32,6 +32,7 @@ import { fileURLToPath } from 'url';
 import { getCareerOpsRoot } from './path-resolver.mjs';
 import { captureSlug, reportPrefix } from './jd-capture.mjs';
 import { rejectPrivateOrInvalid, validateUrlSecurity } from './liveness-browser.mjs';
+import { cloudflareInterstitial } from './liveness-core.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
@@ -56,27 +57,12 @@ const VALUE_FLAGS = ['--company', '--role', '--report'];
 // nearby.
 const NON_CONTENT_PAGE_MAX_CHARS = 600;
 
-// Cloudflare titles its own interstitials, whatever the site's branding in the
-// body: "Just a moment..." for a managed challenge, "Attention Required! |
-// Cloudflare" for a block. A site-branded challenge body can run past
-// NON_CONTENT_PAGE_MAX_CHARS and use none of the phrases detectNonContentMarker
-// knows ("Humans only", "Ray ID:"), so the body check never fires on it
-// (#6713). Matched on the title of the page that settled, and only on an HTTP
-// error: a challenge the browser passes reloads the real posting under its own
-// title, and that capture is kept.
-const CLOUDFLARE_INTERSTITIAL_TITLES = [
-  { re: /^just a moment\.{0,3}(?:…)?$/i, kind: 'challenge page' },
-  { re: /^attention required!?\s*\|\s*cloudflare$/i, kind: 'block page' },
-];
-
-/**
- * @param {string} title - the rendered page title
- * @returns {string|null} the interstitial kind, or null
- */
-function cloudflareInterstitial(title) {
-  const text = String(title ?? '').trim();
-  return CLOUDFLARE_INTERSTITIAL_TITLES.find(({ re }) => re.test(text))?.kind ?? null;
-}
+// A Cloudflare interstitial is recognised by its title instead
+// (cloudflareInterstitial, liveness-core.mjs): a site-branded challenge body
+// can run past NON_CONTENT_PAGE_MAX_CHARS and use none of the phrases
+// detectNonContentMarker knows ("Humans only", "Ray ID:"), so the body check
+// never fires on it (#6713). A challenge the browser passes reloads the real
+// posting under its own title, and that capture is kept.
 
 // ── CLI parsing ──────────────────────────────────────────────────────────────
 
@@ -224,9 +210,19 @@ function today() {
  */
 function captureFilename(company, role, url) {
   const identity = createHash('sha256').update(url).digest('hex').slice(0, 16);
-  const base = `${today()}_${captureSlug(company)}_${captureSlug(role)}_${identity}.pdf`;
+  // A company with no letter or digit, such as the `?` placeholder for an
+  // unknown employer, has no slug. It is filed as `unknown`, the name a posting
+  // gets when no company was detected at all: an empty field (`015-…__role_…`)
+  // matched no lookup, so outcome.mjs reported the posting missing after
+  // archiving it, and archived it again on every run.
+  const base = `${today()}_${captureSlug(company) || 'unknown'}_${captureSlug(role)}_${identity}.pdf`;
   return reportNum ? `${reportPrefix(reportNum)}-${base}` : base;
 }
+
+// Whole words only (plural allowed), so a company like "Headway" is not read as a
+// role for containing "head". "Engineering" stays a role word, as it was before
+// the whole-word rule ("Data Engineering | Acme").
+const ROLE_KEYWORDS = /\b(?:engineer(?:s|ing)?|(?:manager|director|analyst|scientist|designer|developer|lead|head|vp|president|officer|specialist|architect)s?)\b/i;
 
 /**
  * Try to extract company/role from the rendered page title.
@@ -234,35 +230,46 @@ function captureFilename(company, role, url) {
  *   "Senior AI Engineer at Anthropic"   → role + company
  *   "Anthropic | Senior AI Engineer"    → company + role
  *   "Senior AI Engineer - Anthropic"    → role + company
+ *   "Acme - Senior Engineer"            → company + role (Lever)
+ *
+ * The company is one END of the title, never a middle piece: a role often
+ * carries its own separator ("Customer Success Manager - Dutch Speaking -
+ * Teamtailor", "Engineer | Platform | Acme"), and splitting at the first
+ * separator filed such a capture under "Dutch Speaking - Teamtailor". The
+ * other segments, with their separators, stay the role.
  */
-function parsePageTitle(title) {
+export function parsePageTitle(title) {
   if (!title) return { company: null, role: null };
 
-  // Strip common ATS platform suffixes
+  // Strip common ATS platform suffixes after any separator the split below
+  // recognises, so "Engineer — Greenhouse" does not name Greenhouse the company.
   const cleaned = title
-    .replace(/\s*[|–-]\s*(greenhouse|lever|ashby|workday|linkedin|indeed|wellfound|angellist)\s*$/i, '')
+    .replace(/\s*[|–—-]\s*(greenhouse|lever|ashby|workday|linkedin|indeed|wellfound|angellist)\s*$/i, '')
     .trim();
 
   // "Role at Company"
   const atMatch = cleaned.match(/^(.+?)\s+at\s+(.+)$/i);
   if (atMatch) return { role: atMatch[1].trim(), company: atMatch[2].trim() };
 
-  // "Company | Role" or "Company – Role"
-  const pipeMatch = cleaned.match(/^([^|–]+?)\s*[|–]\s*(.+)$/);
-  if (pipeMatch) {
-    const left = pipeMatch[1].trim();
-    const right = pipeMatch[2].trim();
-    const roleKeywords = /engineer|manager|director|analyst|scientist|designer|developer|lead|head|vp|president|officer|specialist|architect/i;
-    if (roleKeywords.test(right)) return { company: left, role: right };
-    if (roleKeywords.test(left)) return { role: left, company: right };
-    return { company: left, role: right };
-  }
+  // Segments and the separators between them, alternating: [seg, sep, seg, …].
+  // A hyphen separates only with spaces around it, so "Co-Founder" stays whole.
+  const parts = cleaned.split(/(\s*[|–—]\s*|\s+-\s+)/);
+  if (parts.length < 3) return { company: null, role: cleaned };
 
-  // "Role - Company"
-  const dashMatch = cleaned.match(/^(.+?)\s+-\s+(.+)$/);
-  if (dashMatch) return { role: dashMatch[1].trim(), company: dashMatch[2].trim() };
+  const first = parts[0].trim();
+  const last = parts[parts.length - 1].trim();
+  const companyFirst = { company: first, role: parts.slice(2).join('').trim() };
+  const companyLast = { company: last, role: parts.slice(0, -2).join('').trim() };
 
-  return { company: null, role: cleaned };
+  // The end that reads like a job title is the role; the other end is the company.
+  const firstIsRole = ROLE_KEYWORDS.test(first);
+  const lastIsRole = ROLE_KEYWORDS.test(last);
+  if (lastIsRole && !firstIsRole) return companyFirst;
+  if (firstIsRole && !lastIsRole) return companyLast;
+
+  // Undecided: "Company | Role" / "Company – Role" lead with the company,
+  // "Role - Company" ends with it.
+  return /[|–—]/.test(cleaned) ? companyFirst : companyLast;
 }
 
 /**
@@ -527,7 +534,7 @@ async function main() {
     // Loaded here, after --help / --dry-run / a missing pipeline have already
     // returned. A static import made those paths wait on the browser package
     // and crash when it was not installed.
-    const { chromium } = await import('playwright');
+    const { chromium } = await import('./lib/hardened-chromium.mjs');
     const browser = await launchHeadless(chromium);
     try {
       for (const { url, company, role } of targets) {

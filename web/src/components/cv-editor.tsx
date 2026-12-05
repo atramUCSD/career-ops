@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import ReactMarkdown from "react-markdown";
 import { SkillGaps } from "@/components/skill-gaps";
 import remarkGfm from "remark-gfm";
+import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { Check, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -257,7 +258,7 @@ export function CvEditor({ footer }: { footer?: React.ReactNode }) {
             className="report-prose min-h-[60vh] lg:h-[70vh] overflow-auto bg-surface/50 focus-ring [&_p]:whitespace-pre-line"
           >
             {state.content.trim() ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{state.content}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} {...noMarkdownImages}>{state.content}</ReactMarkdown>
             ) : (
               <p className="text-muted">Preview appears here.</p>
             )}

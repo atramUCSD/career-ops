@@ -28,16 +28,18 @@ function boundedLockWait(): Record<string, string> {
 
 export type CliResult = { code: number; stdout: string; stderr: string; spawnFailed: boolean; timedOut: boolean };
 
-export async function runCoreCli(script: string, args: string[]): Promise<CliResult> {
+export async function runCoreCli(script: string, args: string[], opts?: { signal?: AbortSignal; input?: string; maxBuffer?: number }): Promise<CliResult> {
   // spawnEnv: an active profile points the child at its own data tree.
   const env = await spawnEnv(boundedLockWait());
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       process.execPath,
       [rootScript(script), ...args],
       {
         cwd: resolveCodeRoot(process.cwd(), process.env),
         timeout: CORE_CLI_TIMEOUT_MS,
+        signal: opts?.signal,
+        ...(opts?.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
         env,
         // windowsHide: see api/doctor/route.ts — a stale inherited console
         // kills every child with 0xC0000142 on Windows; never inherit one.
@@ -61,6 +63,10 @@ export async function runCoreCli(script: string, args: string[]): Promise<CliRes
         });
       },
     );
+    if (opts?.input !== undefined) {
+      child.stdin?.on("error", () => { /* The exit callback reports an early child failure. */ });
+      child.stdin?.end(opts.input);
+    }
   });
 }
 

@@ -179,7 +179,7 @@ function assertHost(url) {
 
 /** @param {string} s */
 function stripTags(s) {
-  return decodeEntities(String(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+  return decodeEntities(String(s).replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -475,6 +475,8 @@ export default {
     const listing = queries.length || categories.length ? null : listingFromUrl(entry);
     const host = listing ? listing.host : configHost;
     const maxPages = effectiveMaxPages(entryMax, ctx);
+    // ctx.maxPages is set only by verify-portals.mjs's bounded health probe.
+    const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
     const label = entry?.name ?? 'entry';
 
     if (host === null) {
@@ -518,7 +520,13 @@ export default {
             { redirect: 'error', headers: { 'User-Agent': BROWSER_LIKE_USER_AGENT } },
             RETRY_POLICY,
           ));
-        } catch {
+        } catch (err) {
+          // A probe must see the rejection itself (#3096's rule, and
+          // vdab.mjs's probing branch): verify-portals names a live-but-capped
+          // board by its budget-cutoff error, and a broken one by the error
+          // itself. Swallowed here, either reads as a board with no postings.
+          // A real scan (no ctx.maxPages) keeps recall-first tolerance.
+          if (probing) throw err;
           break; // network/HTTP error (e.g. past the last page) — stop this base
         }
         const jobs = parseListPage(html);

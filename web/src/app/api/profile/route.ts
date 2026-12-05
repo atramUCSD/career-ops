@@ -1,5 +1,5 @@
 import { codeFile, userRoot } from "@/lib/career-ops";
-import { atomicWriteWithBackup } from "@/lib/core/safe-write";
+import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
 import { withFileLock } from "@/lib/core/file-lock";
 import { configErrorResponse, loadYamlDoc, setIn, toYaml } from "@/lib/yaml-doc.mjs";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
       const template = codeFile("config", "profile.example.yml");
       const { doc, src, seeded } = loadYamlDoc(file, template, "config/profile.yml", firstProfileText);
       for (const [keys, value] of edits) setIn(doc, keys, value);
-      atomicWriteWithBackup(file, toYaml(doc, src));
+      atomicWriteWithBackup(resolveUserFileWriteTarget(file), toYaml(doc, src));
       return Response.json({ ok: true, seeded });
     });
   } catch (error) {

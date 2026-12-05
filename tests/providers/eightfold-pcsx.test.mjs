@@ -181,7 +181,7 @@ try {
     blocked = e;
   }
   const { classifyFetchError } = await import('../../verify-portals.mjs');
-  if (blocked && classifyFetchError(blocked) === 'rate_limited') pass('eightfold.fetch() throws a 429 that read nothing, classified rate_limited');
+  if (blocked && classifyFetchError(blocked) === 'rate_limit') pass('eightfold.fetch() throws a 429 that read nothing, classified rate_limit');
   else fail(`eightfold.fetch() on a 429 with nothing read: ${blocked ? classifyFetchError(blocked) : 'returned instead of throwing'}`);
 
   // A non-429 error is not a rate limit and must not be retried into silence.

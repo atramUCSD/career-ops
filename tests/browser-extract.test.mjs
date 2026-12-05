@@ -16,7 +16,7 @@ try {
     resolveExtractorMode, compactText, normalizeJd, normalizeListing, parseArgs,
     workdayCxsUrl, jdHtmlToText, normalizeWorkdayJob,
     normalizeAshbyJob, normalizeGreenhouseJob, normalizeLeverJob, normalizeSmartRecruitersJob,
-    normalizeZohoJob, fetchJdViaKnownApi, JD_FETCHERS,
+    normalizeZohoJob, fetchJdViaKnownApi, resolveJdApi, JD_FETCHERS,
   } = mod;
 
   // resolveExtractorMode — default mcp, explicit cli, garbage → mcp, missing → mcp
@@ -160,6 +160,12 @@ try {
   } else {
     fail(`jdHtmlToText => ${JSON.stringify(html)}`);
   }
+  const commented = jdHtmlToText('<p>Pay</p><!-- salary < 100000 --><p>Benefits</p>');
+  if (commented === 'Pay\nBenefits') {
+    pass('jdHtmlToText strips a comment whose body holds an unquoted <');
+  } else {
+    fail(`jdHtmlToText comment => ${JSON.stringify(commented)}`);
+  }
   if (jdHtmlToText('&lt;p&gt;Escaped &lt;b&gt;markup&lt;/b&gt;&lt;/p&gt;') === 'Escaped markup') {
     pass('jdHtmlToText double-decodes entity-escaped markup');
   } else {
@@ -291,15 +297,16 @@ try {
     fail(`normalizeAshbyJob work model => ${JSON.stringify([ashbyHybrid, ashbyRemoteOnly])}`);
   }
 
-  // isListed:false is Ashby's "served but delisted" signal, the counterpart of
-  // Workday's canApply:false, and must reach the JD text.
+  // isListed:false means "available by direct link", not closed: it must reach
+  // the JD text but never set 'closed'.
   const delisted = normalizeAshbyJob(
     { jobs: [{ id: 'x', title: 'X', descriptionPlain: 'Body', isListed: false }] },
     'x',
     'https://jobs.ashbyhq.com/acme/x',
   );
   if (delisted && delisted.text.includes('Not currently listed (isListed: false)')) {
-    pass('normalizeAshbyJob surfaces isListed: false');
+    if (delisted.closed === undefined) pass('normalizeAshbyJob notes isListed: false without marking the posting closed');
+    else fail(`normalizeAshbyJob marked an unlisted posting closed: ${JSON.stringify(delisted)}`);
   } else {
     fail(`normalizeAshbyJob isListed => ${JSON.stringify(delisted)}`);
   }
@@ -611,7 +618,7 @@ try {
     ['hibob', 'https://acme.careers.hibob.com/jobs/0b1c2d3e-0000-4000-8000-000000000001'],
   ];
   const routed = ATS_URL_SHAPES.map(([ats, url]) => {
-    const resolved = resolveAtsApi(url);
+    const resolved = resolveJdApi(url);
     return { ats, got: resolved && resolved.ats, gated: JD_TEXT_API_ATS.has(ats) };
   });
   const fetcherIds = Object.keys(JD_FETCHERS).sort().join(',');
@@ -623,7 +630,7 @@ try {
   }
 
   if (routed.every((r) => r.got === r.ats && r.gated)) {
-    pass('every JD_TEXT_API_ATS id is the id resolveAtsApi emits for that ATS (routing cannot drift)');
+    pass('every JD_TEXT_API_ATS id is the id resolveJdApi emits for that ATS (routing cannot drift)');
     // Routing ids agreeing with resolveAtsApi is only half the guarantee: that
     // check never touches the dispatcher, so losing a fetcher entry leaves it
     // green. JD_FETCHERS' keys ARE the dispatcher, so comparing the two sets
@@ -641,6 +648,8 @@ try {
   // (greenhouse-embedded, the Workable share link) give up on a 404 too.
   const DISCARD_PROBES = [
     ...ATS_URL_SHAPES.map(([, url]) => url),
+    'https://acme.bamboohr.com/careers/38',
+    'https://himalayas.app/companies/fixture-labs/jobs/product-manager',
     'https://apply.workable.com/fictional-employer/j/FIXTURE123/',
     'https://apply.workable.com/j/FIXTURE123',
   ];
@@ -663,7 +672,7 @@ try {
         return new Response(body, { status: 404 });
       };
       seen.result = await fetchJdViaKnownApi(url);
-      discards[resolveAtsApi(url)?.ats] = seen;
+      discards[resolveJdApi(url)?.ats] = seen;
     }
   } finally {
     globalThis.fetch = realFetch;

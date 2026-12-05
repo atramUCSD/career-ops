@@ -330,7 +330,10 @@ export function runNodeScript({ spawnFn, execPath, args, cwd, env, timeoutMs = C
  */
 export function runTailorWorker({ spawnWorker, binPath, prompt, cwd, env, killMs, signal, emit }) {
   return new Promise((resolve) => {
-    const child = spawnWorker(binPath, claudeCliArgs({ kind: "tailor", prompt }), { cwd, env }, { cliId: "claude", capabilities: capabilitiesFor("tailor") });
+    // The prompt and its argv builder ride along so the caller can spill an
+    // oversized prompt to a file; the argv is still built only here.
+    const tailorArgs = (p) => claudeCliArgs({ kind: "tailor", prompt: p });
+    const child = spawnWorker(binPath, tailorArgs(prompt), { cwd, env }, { cliId: "claude", capabilities: capabilitiesFor("tailor") }, { prompt, buildArgs: tailorArgs });
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     let buf = "";

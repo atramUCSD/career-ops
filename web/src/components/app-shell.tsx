@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { PanelLeftClose, PanelLeftOpen, MoveHorizontal } from "lucide-react";
+import { cycleWidth } from "@/lib/appearance"; // same store as the Config page; ignored until saved settings have loaded
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MotionConfig, motion } from "motion/react";
@@ -26,6 +29,25 @@ import { visibleNavItems, isActivePath } from "@/lib/nav-items";
 
 export function AppShell({ children, followupsEnabled }: { children: React.ReactNode; followupsEnabled: boolean }) {
   const pathname = usePathname();
+  // #6905: hidden-sidebar preference. Hooks sit above the full-bleed return so
+  // their order never depends on the route.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem("career-ops:sidebar") === "hidden");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const toggleSidebar = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem("career-ops:sidebar", next ? "hidden" : "shown");
+    } catch {
+      /* ignore */
+    }
+  };
   // Full-bleed: the camera lab and the setup wizard own the whole viewport, and
   // the shell's glass nav would put a fourth glass surface over them.
   if (pathname.startsWith("/lab") || pathname.startsWith("/setup")) return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
@@ -47,13 +69,21 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
       {/* md: only. Under md the sticky MobileNav sits above this box, so a
           full-height min made every short page scroll by the header height. */}
       <div className="flex md:min-h-screen">
-        <aside className="glass sticky top-0 hidden print:hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-0! border-r! p-4 md:flex">
+        <aside className={cn("glass sticky top-0 hidden print:hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-0! border-r! p-4", !collapsed && "md:flex")}>
           <Link href="/" className="mb-8 flex items-center gap-2.5 rounded-md px-1 focus-ring-inset">
             <CoMark size={32} />
             <span className={`${instrumentSerif.className} relative -top-px text-2xl font-normal tracking-tight text-landing`}>
               career-ops
             </span>
           </Link>
+          <div className="mb-4 flex items-center gap-1 px-1">
+            <button type="button" onClick={toggleSidebar} aria-label="Hide sidebar" title="Hide sidebar" className="rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-foreground">
+              <PanelLeftClose className="size-4" aria-hidden />
+            </button>
+            <button type="button" onClick={cycleWidth} aria-label="Change page width" title="Page width: small / medium / full" className="rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-foreground">
+              <MoveHorizontal className="size-4" aria-hidden />
+            </button>
+          </div>
           <CommandPalette followupsEnabled={followupsEnabled} />
           <nav className="flex flex-col gap-1">
             {visibleNavItems(followupsEnabled).map(({ href, label, icon: Icon, chip }) => {
@@ -98,6 +128,12 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
             <BetaBanner rail />
           </div>
         </aside>
+        {collapsed && (
+          <button type="button" onClick={toggleSidebar} aria-label="Show sidebar" title="Show sidebar"
+            className="glass fixed left-3 top-3 z-30 hidden rounded-md p-2 text-muted focus-ring transition-colors duration-150 ease-out hover:text-foreground md:block print:hidden">
+            <PanelLeftOpen className="size-4" aria-hidden />
+          </button>
+        )}
         <main id="main-content" tabIndex={-1} className="flex-1 overflow-x-hidden focus:outline-none md:pb-16">{children}</main>
         <div className="print:hidden">
           <AssistantConsole />
