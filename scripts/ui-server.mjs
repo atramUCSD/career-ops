@@ -96,16 +96,42 @@ for (let i = 0; i < args.length; i++) {
     console.log("  --no-open       Do not open the browser automatically");
     console.log("  --prod          Serve a production build, rebuilding first when web/ changed");
     process.exit(0);
+  } else {
+    console.error(`\x1b[31mError:\x1b[0m Unknown argument: "${arg}". Run with --help for usage.`);
+    process.exit(1);
   }
 }
 
 let nextManifest;
+// The web app runs the checkout's own scripts, which need the root packages.
+// Without them the server starts and routes such as /api/templates answer 500.
+// Both installs are checked before exiting, so one run names every command.
+const installCommands = [];
+
+const { dependencies } = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf-8"));
+const missingPackages = Object.keys(dependencies).filter((name) => {
+  try {
+    import.meta.resolve(name);
+    return false;
+  } catch (err) {
+    return err.code === "ERR_MODULE_NOT_FOUND";
+  }
+});
+if (missingPackages.length > 0) {
+  console.error(`\x1b[31mError:\x1b[0m career-ops dependencies are not installed (missing: ${missingPackages.join(", ")}).`);
+  installCommands.push("npm install");
+}
+
 try {
   nextManifest = createRequire(path.join(webDir, "package.json")).resolve("next/package.json");
 } catch (err) {
   if (err.code !== "MODULE_NOT_FOUND") throw err;
   console.error("\x1b[31mError:\x1b[0m Web UI dependencies are not installed (next was not found from web/).");
-  console.error("Install them once, then retry:  npm --prefix web ci\n");
+  installCommands.push("npm --prefix web ci");
+}
+
+if (installCommands.length > 0) {
+  console.error(`Install them once, then retry:\n  ${installCommands.join("\n  ")}\n`);
   process.exit(1);
 }
 

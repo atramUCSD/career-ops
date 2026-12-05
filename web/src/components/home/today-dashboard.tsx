@@ -19,6 +19,9 @@ import { CountUp } from "@/components/ui/charts";
 import { when, type AlertsView } from "./digest-panel";
 import { PreviewDialog, failed, type Preview } from "./settings-panels";
 import { SETTINGS_SECTIONS } from "@/lib/home/settings-sections";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
+import { intlLocale } from "@/lib/i18n";
 
 // The three hero actions keep their pill shape (DESIGN.md section 5 exception).
 const HERO_LINK =
@@ -38,7 +41,11 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
   const [loaded, setLoaded] = useState(false);
   const [errors, setErrors] = useState({ followups: false, fresh: false });
   const [followupsEnabled, setFollowupsEnabled] = useState(true);
-  const dateLabel = useMemo(() => new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }), []);
+  const t = useT();
+  const dateLabel = useMemo(
+    () => new Date().toLocaleDateString(intlLocale(t.locale), { weekday: "long", month: "short", day: "numeric" }),
+    [t.locale],
+  );
 
   const refetch = useCallback(() => {
     // Each resolves to whether its source failed. A failure leaves the old count in
@@ -110,7 +117,7 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
         <div aria-hidden className="pointer-events-none absolute inset-0 z-[1] bg-surface/55 backdrop-blur-[2px] dark:bg-background/45" />
         <div className="relative z-10">
           <p className="eyebrow font-mono text-xs text-muted">
-            <span className="text-faint">//</span> today · <span className="tabular-nums">{dateLabel}</span>
+            <span className="text-faint">//</span> {t("today")} · <span className="tabular-nums">{dateLabel}</span>
           </p>
           <h1 aria-busy={!loaded} className="mt-3 font-display text-4xl leading-[1.05] text-landing md:text-5xl">
             {!loaded ? (
@@ -119,24 +126,24 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
             ) : (
             <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: DURATION.base, ease: EASE_OUT }}>
             {heroState === "unavailable" ? (
-              <>Some updates are unavailable.</>
+              <>{t("Some updates are unavailable.")}</>
             ) : allClear ? (
-              <>You&apos;re all caught up.</>
+              <>{t("You're all caught up.")}</>
             ) : (
               <>
                 {shown.newThisWeek > 0 && (
                   <>
-                    <CountUp value={shown.newThisWeek} className="text-brand" /> new match{shown.newThisWeek === 1 ? "" : "es"} this week.{" "}
+                    {rich(t.n(shown.newThisWeek, "{count} new match this week.", "{count} new matches this week."), { count: <CountUp value={shown.newThisWeek} className="text-brand" /> })}{" "}
                   </>
                 )}
                 {shown.overdue > 0 && (
                   <>
-                    <CountUp value={shown.overdue} className="text-brand" /> follow-up{shown.overdue === 1 ? "" : "s"} due today.
+                    {rich(t.n(shown.overdue, "{count} follow-up due today.", "{count} follow-ups due today."), { count: <CountUp value={shown.overdue} className="text-brand" /> })}
                   </>
                 )}
                 {shown.newThisWeek === 0 && shown.overdue === 0 && (
                   <>
-                    <CountUp value={awaiting.length} className="text-brand" /> role{awaiting.length === 1 ? "" : "s"} awaiting your call.
+                    {rich(t.n(awaiting.length, "{count} role awaiting your call.", "{count} roles awaiting your call."), { count: <CountUp value={awaiting.length} className="text-brand" /> })}
                   </>
                 )}
               </>
@@ -147,36 +154,35 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
           <p className="mt-4 min-h-10 max-w-2xl text-sm text-muted">
             {missing ? (
               <>
-                {missing} could not be read, so this may be missing work.{" "}
+                {t("{sources} could not be read, so this may be missing work.", { sources: missing })}{" "}
                 <button type="button" onClick={refetch} className="rounded-sm font-medium text-brand-text hover:underline focus-ring">
-                  Retry
+                  {t("Retry")}
                 </button>
               </>
             ) : alerts?.enabled && alerts.to && next ? (
               <>
-                The next digest goes to <span className="text-foreground">{alerts.to}</span> {next}.
+                {rich(t("The next digest goes to {to} {next}."), { to: <span className="text-foreground">{alerts.to}</span>, next })}
                 {fresh !== null && (
                   <>
                     {" "}
-                    <span className="text-foreground tabular-nums">{fresh}</span> new role{fresh === 1 ? "" : "s"} clear the {alerts.min_match}% match
-                    floor so far.
+                    {rich(t.n(fresh, "{count} new role clears the {floor}% match floor so far.", "{count} new roles clear the {floor}% match floor so far."), { count: <span className="text-foreground tabular-nums">{fresh}</span>, floor: String(alerts.min_match) })}
                   </>
                 )}
               </>
             ) : allClear ? (
-              "I'll keep scanning in the background and surface anything that fits."
+              t("I'll keep scanning in the background and surface anything that fits.")
             ) : followupsEnabled ? (
-              "Your action queue for today: discovery and follow-ups, in one place."
+              t("Your action queue for today: discovery and follow-ups, in one place.")
             ) : (
-              "Your action queue for today, in one place."
+              t("Your action queue for today, in one place.")
             )}
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
             <Link href="/explore" className={cn(HERO_LINK, "bg-brand text-brand-foreground hover:bg-brand-200")}>
-              Find new roles <ArrowRight aria-hidden className="size-4" />
+              {t("Find new roles")} <ArrowRight aria-hidden className="size-4" />
             </Link>
             <Link href="/pipeline" className={cn(HERO_LINK, "border border-border text-foreground hover:border-brand/40 hover:text-brand-text")}>
-              Open pipeline
+              {t("Open pipeline")}
             </Link>
             {alerts && (
               <button type="button" onClick={() => setShowPreview(true)} className={cn(HERO_LINK, "px-4 text-muted hover:text-foreground")}>
@@ -189,14 +195,14 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
               settled shader behind it is why it can blur without costing frames. */}
           <div className="glass relative mt-8 grid divide-y divide-border overflow-hidden rounded-2xl sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             {[
-              { href: "/followups", Icon: Bell, value: loaded ? <CountUp value={due} /> : "–", label: "Follow-ups due", hint: overdue ? `${overdue} overdue` : "A nudge beats silence" },
-              { href: "/pipeline", Icon: CircleHelp, value: <CountUp value={awaiting.length} />, label: "Awaiting your decision", hint: "Scored: apply or skip" },
+              { href: "/followups", Icon: Bell, value: loaded ? <CountUp value={due} /> : "–", label: t("Follow-ups due"), hint: overdue ? t("{n} overdue", { n: overdue }) : t("A nudge beats silence") },
+              { href: "/pipeline", Icon: CircleHelp, value: <CountUp value={awaiting.length} />, label: t("Awaiting your decision"), hint: t("Scored: apply or skip") },
               {
                 href: "/explore?view=fresh",
                 Icon: Sparkles,
                 value: fresh === null ? "–" : <CountUp value={fresh} />,
-                label: "New since last digest",
-                hint: alerts?.lastRun ? `Last sent ${when(alerts.lastRun)}` : "No digest sent yet",
+                label: t("New since last digest"),
+                hint: alerts?.lastRun ? t("Last sent {when}", { when: when(alerts.lastRun) ?? "" }) : t("No digest sent yet"),
               },
             ].map(({ href, Icon, value, label, hint }) => (
               <Link key={href} href={href} className="flex flex-col p-5 focus-ring-inset transition-colors duration-150 ease-out hover:bg-surface-hover">
@@ -216,12 +222,12 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
       >
         <Settings aria-hidden className="size-4 shrink-0 text-brand" />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-foreground">Settings for {home.active.label}</span>
+          <span className="block text-sm font-medium text-foreground">{t("Settings for {name}", { name: home.active.label })}</span>
           <span className="block truncate text-xs text-muted">{SETTINGS_SECTIONS.map((x) => x.label).join(", ")}</span>
         </span>
         {setup && setup.ready < setup.total && (
           <Badge tone="warn">
-            Setup {setup.ready}/{setup.total}
+            {t("Setup {ready}/{total}", { ready: setup.ready, total: setup.total })}
           </Badge>
         )}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />

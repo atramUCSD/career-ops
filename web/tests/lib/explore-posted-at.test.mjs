@@ -69,7 +69,7 @@ test('Explore add preserves a valid posting date in pipeline and scan history', 
 
   const original = fs.readFileSync(sourcePath, 'utf8');
   // The fork also imports spawnEnv, so the write follows the active profile.
-  const alias = 'import { rootScript, spawnEnv } from "@/lib/career-ops";';
+  const alias = 'import { portalsConfigPath, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";';
   const codeRootAlias = 'import { resolveCodeRoot } from "@/lib/core/code-root.mjs";';
   for (const a of [alias, codeRootAlias]) {
     assert.equal(original.split(a).length - 1, 1,
@@ -78,6 +78,8 @@ test('Explore add preserves a valid posting date in pipeline and scan history', 
   assert.match(original, /export async function addOffersToPipeline\(/);
   const shim = `const resolveCodeRoot = () => ${JSON.stringify(tmp)};\n`
     + `const spawnEnv = async () => process.env;\n`
+    + `const userRoot = () => ${JSON.stringify(tmp)};\n`
+    + `import { portalsConfigPath } from ${JSON.stringify(pathToFileURL(path.join(repo, 'web/src/lib/portals-config.mjs')).href)};\n`
     + `const rootScript = (name) => {\n`
     + `  if (name === "lib/local-today") return ${JSON.stringify(path.join(tmp, 'lib', 'local-today.mjs'))};\n`
     + `  if (name !== "scan") throw new Error("Unexpected script name: " + name);\n`

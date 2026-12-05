@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { CvPdfFileActions } from "@/components/cv-pdf-file-actions";
 import { pdfButtonState, pdfJobRefreshesReport, type PdfFailure } from "@/lib/pdf-button-state.mjs";
 import { pipelineQuery } from "@/lib/pipeline-navigation.mjs";
+import { useT } from "@/components/i18n-provider";
 
 const quietPill = `${buttonVariants({ variant: "secondary", size: "sm" })} text-muted hover:border-brand/40 hover:text-brand-text`;
 
@@ -17,6 +18,7 @@ const quietPill = `${buttonVariants({ variant: "secondary", size: "sm" })} text-
 // ATS-optimized CV tailored to THIS offer → output/cv-… + marks the tracker.
 export function GeneratePdfButton({ n, company, onDisk }: { n: string; company: string; onDisk: boolean }) {
   const { jobs, startJob } = useJobs();
+  const t = useT();
   const router = useRouter();
   const listQuery = pipelineQuery(useSearchParams().toString());
   useEffect(() => {
@@ -35,14 +37,14 @@ export function GeneratePdfButton({ n, company, onDisk }: { n: string; company: 
     [jobs, n],
   );
   const generate = () =>
-    startJob({ title: `CV PDF · ${company}`, subtitle: "tailored for this role", kind: "pdf", input: n, page: `/pipeline/${n}` });
+    startJob({ title: t("CV PDF · {company}", { company }), subtitle: t("tailored for this role"), kind: "pdf", input: n, page: `/pipeline/${n}` });
 
   const state = pdfButtonState(job, onDisk);
 
   if (state.kind === "running")
     return (
       <Link href={`/jobs/${state.jobId}${jobQuery}`} className={buttonVariants({ variant: "soft", size: "sm" })}>
-        <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" /> Generating CV…
+        <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" /> {t("Generating CV…")}
       </Link>
     );
 
@@ -55,17 +57,17 @@ export function GeneratePdfButton({ n, company, onDisk }: { n: string; company: 
           rel="noreferrer"
           className={buttonVariants({ variant: "soft", size: "sm" })}
         >
-          <FileText aria-hidden className="size-3.5" /> View tailored CV
+          <FileText aria-hidden className="size-3.5" /> {t("View tailored CV")}
         </a>
         <CvPdfFileActions viewHref={viewHref} className={quietPill} />
         <Link href={studioHref} className={buttonVariants({ variant: "soft", size: "sm" })}>
-          <SlidersHorizontal aria-hidden className="size-3.5" /> Review and customize
+          <SlidersHorizontal aria-hidden className="size-3.5" /> {t("Review and customize")}
         </Link>
         <Button
           variant="ghost"
           size="icon-sm"
           onClick={generate}
-          title="Regenerate the tailored CV"
+          title={t("Regenerate the tailored CV")}
           aria-label="Regenerate the tailored CV"
           className="text-muted hover:text-brand-text"
         >
@@ -85,9 +87,9 @@ export function GeneratePdfButton({ n, company, onDisk }: { n: string; company: 
         size="sm"
         onClick={generate}
         className="text-muted hover:border-brand/40 hover:text-brand-text"
-        title="Generate an ATS-optimized CV tailored to this role"
+        title={t("Generate an ATS-optimized CV tailored to this role")}
       >
-        <FileDown aria-hidden className="size-3.5" /> Generate tailored CV (PDF)
+        <FileDown aria-hidden className="size-3.5" /> {t("Generate tailored CV (PDF)")}
       </Button>
       <CostBadge kind="spend" size="xs" />
       <FailureNote failure={state.failure} jobQuery={jobQuery} />
@@ -96,16 +98,17 @@ export function GeneratePdfButton({ n, company, onDisk }: { n: string; company: 
 }
 
 function FailureNote({ failure, jobQuery }: { failure: PdfFailure; jobQuery: string }) {
+  const t = useT();
   if (!failure) return null;
   return (
     <Link
       href={`/jobs/${failure.jobId}${jobQuery}`}
       role="alert"
-      title="Open the run log"
+      title={t("Open the run log")}
       className="inline-flex max-w-md items-start gap-1 rounded-sm text-xs text-bad-text hover:underline focus-ring"
     >
       <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <span>CV not generated. {failure.reason}</span>
+      <span>{t("CV not generated. {reason}", { reason: failure.reason })}</span>
     </Link>
   );
 }

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 // The web-owned settings in portals.yml, validated into a patch for
 // yaml-doc's setIn. Everything the request does not name is left alone, so
 // tracked_companies, search_queries and the user's comments are never touched.
@@ -23,6 +25,19 @@ const count = (v) => Number.isInteger(v) && v >= 0;
  * @param {Record<string, unknown>} body
  * @returns {{ patch: Record<string, unknown> } | { error: string }}
  */
+/**
+ * Absolute portals.yml path: CAREER_OPS_PORTALS when set, else <root>/portals.yml.
+ * Plain .mjs so the .mjs readers (workplace-policy.mjs) share it with career-ops.ts.
+ *
+ * @param {string} root Absolute data root (userRoot()).
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string}
+ */
+export function portalsConfigPath(root, env = process.env) {
+  const override = env.CAREER_OPS_PORTALS?.trim();
+  return override ? path.resolve(override) : path.join(root, "portals.yml");
+}
+
 // A plain YAML mapping: js-yaml yields plain objects, so any other prototype
 // (Date, array) is not one. Shared by the cadence route and workplace-policy.
 /** @param {unknown} value */

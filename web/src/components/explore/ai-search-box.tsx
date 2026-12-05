@@ -4,12 +4,14 @@ import { useRef } from "react";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { CostBadge } from "@/components/cost/cost-badge";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
 
 const EXAMPLES = [
   "AI infra roles at climate startups, remote EU",
   "Forward-deployed engineer at Series A devtools, US-remote",
   "Head of Applied AI at healthtech, posted this week",
-];
+] as const;
 
 // The "magic" natural-language box: a soft contained halo at rest that intensifies
 // on focus (erupts into the full-viewport hunt on submit). Effect CSS co-located
@@ -39,11 +41,12 @@ export function AiSearchBox({
   onRunScan: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const t = useT();
   const grow = () => {
-    const t = ref.current;
-    if (t) {
-      t.style.height = "auto";
-      t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
+    const el = ref.current;
+    if (el) {
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
     }
   };
 
@@ -52,7 +55,7 @@ export function AiSearchBox({
       <style>{STYLE}</style>
       <div className="co-aibox field-focus-within p-4">
         <div className="mb-2 flex items-center gap-2 text-xs font-medium text-brand-text">
-          <Sparkles aria-hidden className="size-3.5" /> Describe the role — an AI hunts the open web for it
+          <Sparkles aria-hidden className="size-3.5" /> {t("Describe the role — an AI hunts the open web for it")}
         </div>
         <textarea
           ref={ref}
@@ -69,20 +72,20 @@ export function AiSearchBox({
               if (intent.trim()) onSubmit();
             }
           }}
-          placeholder="“AI infra at climate startups, remote EU, not staff-level” — plain language, your words"
+          placeholder={t("“AI infra at climate startups, remote EU, not staff-level” — plain language, your words")}
         />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-muted">
             {cliConfigured ? (
-              <>
-                Reads the public web with <span className="text-foreground">{cliName || "your CLI"}</span> — it costs your tokens.
-              </>
+              rich(t("Reads the public web with {cli} — it costs your tokens."), {
+                cli: <span className="text-foreground">{cliName || t("your CLI")}</span>,
+              })
             ) : (
-              "Connect an AI CLI in Config to use AI search."
+              t("Connect an AI CLI in Config to use AI search.")
             )}
           </span>
           <Button disabled={!intent.trim()} onClick={onSubmit} className="gap-2 font-semibold">
-            Search the open web
+            {t("Search the open web")}
             <CostBadge kind="spend" size="xs" />
             <ArrowRight aria-hidden className="size-4" />
           </Button>
@@ -90,19 +93,27 @@ export function AiSearchBox({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {EXAMPLES.map((ex) => (
-          <Button
-            key={ex}
-            variant="secondary"
-            size="sm"
-            onClick={() => onIntent(ex)}
-            className="h-auto min-h-7 py-1 text-left font-normal whitespace-normal text-muted hover:border-brand/40 hover:text-brand-text"
-          >
-            {ex}
-          </Button>
-        ))}
+        {EXAMPLES.map((ex) => {
+          const label =
+            ex === "AI infra roles at climate startups, remote EU"
+              ? t("AI infra roles at climate startups, remote EU")
+              : ex === "Forward-deployed engineer at Series A devtools, US-remote"
+                ? t("Forward-deployed engineer at Series A devtools, US-remote")
+                : t("Head of Applied AI at healthtech, posted this week");
+          return (
+            <Button
+              key={ex}
+              variant="secondary"
+              size="sm"
+              onClick={() => onIntent(label)}
+              className="h-auto min-h-7 py-1 text-left font-normal whitespace-normal text-muted hover:border-brand/40 hover:text-brand-text"
+            >
+              {label}
+            </Button>
+          );
+        })}
         <Button variant="ghost" size="sm" onClick={onRunScan} className="ml-auto font-normal text-muted">
-          or run the free Scan instead →
+          {t("or run the free Scan instead →")}
         </Button>
       </div>
     </div>

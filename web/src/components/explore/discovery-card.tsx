@@ -12,6 +12,9 @@ import { evaluationGateForJob } from "@/lib/job-gate.mjs";
 import { postedAgo } from "@/lib/inbox";
 import { useJobs } from "@/components/jobs/job-store";
 import { useExplore } from "./explore-provider";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
+import type { T } from "@/lib/i18n";
 
 // Real company logo (favicon) via the localhost proxy, cached on disk FOREVER per
 // company — so once it resolves it's instant for this card AND every other card,
@@ -35,7 +38,33 @@ function Logo({ company }: { company: string }) {
 }
 
 // What a running worker is doing on this exact posting → the live CTA label.
-const WORKER_LABEL: Record<string, string> = { evaluate: "Evaluating…", pdf: "Preparing CV…", research: "Researching…", apply: "Filling…" };
+function workerLabel(t: T, kind?: string): string {
+  switch (kind) {
+    case "evaluate":
+      return t("Evaluating…");
+    case "pdf":
+      return t("Preparing CV…");
+    case "research":
+      return t("Researching…");
+    case "apply":
+      return t("Filling…");
+    default:
+      return t("Working…");
+  }
+}
+
+function fitBandLabel(t: T, band: string): string {
+  switch (band) {
+    case "strong":
+      return t("strong fit");
+    case "related":
+      return t("related fit");
+    case "weak":
+      return t("weak fit");
+    default:
+      return `${band} fit`;
+  }
+}
 
 export function DiscoveryCard({
   offer,
@@ -52,6 +81,7 @@ export function DiscoveryCard({
   const row = layout === "row";
   const { added, adding, addToPipeline } = useExplore();
   const { jobs, startJob } = useJobs();
+  const t = useT();
 
   // GLOBAL worker awareness: any worker acting on this URL drives the CTA, here
   // and on every other surface that renders this offer (the jobs store is global).
@@ -62,7 +92,7 @@ export function DiscoveryCard({
   const working = job?.status === "running";
   const doneEval = job?.status === "done" && job.kind === "evaluate";
   const gate = evaluationGateForJob(job);
-  const statusLabel = WORKER_LABEL[job?.kind ?? ""] ?? "Working…";
+  const statusLabel = workerLabel(t, job?.kind);
 
   // Worker state is not evidence that the separate Inbox write succeeded.
   const isAdded = added.has(offer.url) || inPipeline;
@@ -73,7 +103,7 @@ export function DiscoveryCard({
 
   const evaluate = () => {
     addToPipeline([offer]); // evaluating implies it's in the pipeline — record it
-    startJob({ title: `Evaluate · ${offer.company}`, subtitle: offer.title, kind: "evaluate", input: offer.url, page: "/explore" });
+    startJob({ title: t("Evaluate · {company}", { company: offer.company }), subtitle: offer.title, kind: "evaluate", input: offer.url, page: "/explore" });
   };
 
   return (
@@ -97,15 +127,15 @@ export function DiscoveryCard({
           <h3 className={`${instrumentSerif.className} truncate text-lg leading-tight text-foreground transition-colors group-hover:text-brand-text`}>{offer.title}</h3>
           <p className="mt-0.5 truncate text-sm text-muted">
             {offer.company}
-            {(offer.location || employer) && <span className="text-faint"> · {offer.location || "Location unknown"}</span>}
+            {(offer.location || employer) && <span className="text-faint"> · {offer.location || t("Location unknown")}</span>}
           </p>
         </a>
         <a
           href={offer.url}
           target="_blank"
           rel="noopener noreferrer"
-          title="Open the posting"
-          aria-label="Open the posting"
+          title={t("Open the posting")}
+          aria-label={t("Open the posting")}
           className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "-m-1 shrink-0 text-faint")}
         >
           <ExternalLink aria-hidden className="size-4" />
@@ -114,18 +144,18 @@ export function DiscoveryCard({
 
       <div className={cn("flex flex-wrap items-center gap-1.5 text-2xs", row && "shrink-0 basis-72")}>
         <span className="rounded-md border border-border px-1.5 py-0.5 font-medium text-muted">{ATS_LABEL[offer.ats as AtsSource] ?? EMPLOYER_LABEL[offer.ats as keyof typeof EMPLOYER_LABEL] ?? offer.ats}</span>
-        {(fresh || employer) && <span className="text-faint">{fresh || "Posting date unknown"}</span>}
+        {(fresh || employer) && <span className="text-faint">{fresh || t("Posting date unknown")}</span>}
         {unverified && (
           <span
             className="inline-flex items-center gap-1 rounded-md border border-warn/30 bg-warn-soft px-1.5 py-0.5 font-medium text-warn"
-            title="Found by AI on the public web — we can't confirm it's still live without opening it. Evaluating runs a real browser check and sets the verdict."
+            title={t("Found by AI on the public web — we can't confirm it's still live without opening it. Evaluating runs a real browser check and sets the verdict.")}
           >
-            <ShieldQuestion aria-hidden className="size-3" /> unverified
+            <ShieldQuestion aria-hidden className="size-3" /> {t("unverified")}
           </span>
         )}
         {offer.matchedKeyword && (
-          <span className="text-faint" title="Keyword match — not yet scored. Evaluate to get an A–F fit score.">
-            · matched <span className="text-brand-text">{offer.matchedKeyword}</span>
+          <span className="text-faint" title={t("Keyword match — not yet scored. Evaluate to get an A–F fit score.")}>
+            · {rich(t("matched {keyword}"), { keyword: <span className="text-brand-text">{offer.matchedKeyword}</span> })}
           </span>
         )}
         {offer.fit && (
@@ -136,9 +166,9 @@ export function DiscoveryCard({
                 ? "border-good/30 bg-good-soft text-brand-text"
                 : "text-faint",
             )}
-            title="Free keyword-level estimate: posting title vs your profile's target roles (config/profile.yml). Not an evaluation — Evaluate still gives the real A–F fit score."
+            title={t("Free keyword-level estimate: posting title vs your profile's target roles (config/profile.yml). Not an evaluation — Evaluate still gives the real A–F fit score.")}
           >
-            · {offer.fit.band} fit
+            · {fitBandLabel(t, offer.fit.band)}
           </span>
         )}
       </div>
@@ -156,17 +186,17 @@ export function DiscoveryCard({
             href={evaluatedN ? `/pipeline/${evaluatedN}` : job ? `/jobs/${job.id}` : "/pipeline"}
             className={cn(buttonVariants({ variant: "soft" }), "w-full text-xs")}
           >
-            <Check aria-hidden className="size-3.5" /> Evaluated · view report
+            <Check aria-hidden className="size-3.5" /> {t("Evaluated · view report")}
           </a>
         ) : gate && job ? (
           <a href={`/jobs/${job.id}`} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-2 text-xs font-medium text-warn max-sm:min-h-11">
-            <CirclePause className="size-3.5" /> Needs review · view reason
+            <CirclePause className="size-3.5" /> {t("Needs review · view reason")}
           </a>
         ) : working ? (
           <div role="status" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-brand/30 bg-brand-soft/60 px-3 text-xs font-medium text-brand-text">
             <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
             {statusLabel}
-            {isAdded && <span className="text-brand-text">· in pipeline</span>}
+            {isAdded && <span className="text-brand-text">· {t("in pipeline")}</span>}
           </div>
         ) : (
           <div className="flex items-center gap-2">
@@ -175,21 +205,22 @@ export function DiscoveryCard({
               loading={isAdding}
               disabled={isAdded}
               onClick={() => addToPipeline([offer])}
+              title={isAdded ? t("Already in your Inbox.") : t("Saves the posting to your Inbox. No evaluation, no tokens.")}
               className={cn(
                 "flex-1 text-xs",
                 isAdded ? "border-good/30 bg-good-soft text-brand-text disabled:opacity-100" : "hover:bg-brand-soft hover:text-brand-text",
               )}
             >
               {isAdding ? null : isAdded ? <Check aria-hidden className="size-3.5" /> : <Plus aria-hidden className="size-3.5" />}
-              {isAdded ? "In pipeline" : "Add to pipeline"}
+              {isAdded ? t("In pipeline") : t("Add to pipeline")}
             </Button>
             <Button
               variant="soft"
               onClick={evaluate}
-              title={unverified ? "Runs a real evaluation — and verifies the posting is live. Uses tokens." : "Runs a real A–F evaluation. Uses tokens."}
+              title={unverified ? t("Runs a real evaluation — and verifies the posting is live. Uses tokens.") : t("Runs a real A–F evaluation. Uses tokens.")}
               className="flex-1 text-xs"
             >
-              Evaluate <Coins aria-hidden className="size-3.5 opacity-80" />
+              {t("Evaluate")} <Coins aria-hidden className="size-3.5 opacity-80" />
             </Button>
           </div>
         )}

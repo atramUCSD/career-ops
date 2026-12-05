@@ -3,11 +3,47 @@
 import { Search, X } from "lucide-react";
 import type { AtsSource } from "@/lib/explore";
 import { ATS_LABEL } from "@/lib/explore";
-import { FRESHNESS_WINDOWS, SENIORITY_LABEL, type Seniority } from "@/lib/inbox";
+import { FRESHNESS_WINDOWS, type Seniority } from "@/lib/inbox";
 import { CostBadge } from "@/components/cost/cost-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import { useT } from "@/components/i18n-provider";
+import type { T } from "@/lib/i18n";
+
+function translateWindow(t: T, label: string): string {
+  switch (label) {
+    case "24h":
+      return t("24h");
+    case "3d":
+      return t("3d");
+    case "7d":
+      return t("7d");
+    case "14d":
+      return t("14d");
+    case "30d":
+      return t("30d");
+    default:
+      return label;
+  }
+}
+
+function translateSeniority(t: T, s: Seniority): string {
+  switch (s) {
+    case "lead":
+      return t("Lead");
+    case "staff":
+      return t("Staff");
+    case "senior":
+      return t("Senior");
+    case "mid":
+      return t("Mid");
+    case "junior":
+      return t("Junior");
+    case "intern":
+      return t("Intern");
+  }
+}
 
 // Free, client-side facets over the raw firehose — 0 tokens, instant. Mirrors the
 // Explore chip language so the two surfaces read as one system. On mobile the chip
@@ -48,6 +84,7 @@ export function FacetChips({
   anyActive: boolean;
   onClear: () => void;
 }) {
+  const t = useT();
   return (
     <div className="space-y-2.5">
       {/* keyword search + live count */}
@@ -57,7 +94,7 @@ export function FacetChips({
           <Input
             value={kw}
             onChange={(e) => setKw(e.target.value)}
-            placeholder="Filter by company or role…"
+            placeholder={t("Filter by company or role…")}
             aria-label="Filter by company or role"
             className="bg-surface/60 pl-9 max-sm:min-h-11"
           />
@@ -83,7 +120,7 @@ export function FacetChips({
                 within === w.days ? "bg-brand-soft text-brand-text" : "text-muted hover:text-foreground",
               )}
             >
-              {w.label}
+              {translateWindow(t, w.label)}
             </button>
           ))}
         </div>
@@ -96,7 +133,7 @@ export function FacetChips({
 
         {availSeniorities.map((s) => (
           <Pill key={s} on={seniorities.has(s)} onClick={() => toggleSeniority(s)}>
-            {SENIORITY_LABEL[s]}
+            {translateSeniority(t, s)}
           </Pill>
         ))}
 
@@ -106,15 +143,15 @@ export function FacetChips({
             size="sm"
             value={locQ}
             onChange={(e) => setLocQ(e.target.value)}
-            placeholder="location…"
-            aria-label="Filter by location"
+            placeholder={t("location…")}
+            aria-label={t("Filter by location")}
             className="w-28 rounded-full bg-surface/40 px-3 max-sm:min-h-11"
           />
         </div>
 
         {anyActive && (
           <Button variant="ghost" size="sm" onClick={onClear} className="shrink-0 gap-1 text-faint focus-ring-inset">
-            <X aria-hidden className="size-3" /> Clear
+            <X aria-hidden className="size-3" /> {t("Clear")}
           </Button>
         )}
       </div>
@@ -123,7 +160,7 @@ export function FacetChips({
           as the tray's "spend" cue (mobile + desktop) — never desktop-only. */}
       <div className="flex items-center gap-1.5">
         <CostBadge kind="free" size="xs" />
-        <span className="text-2xs text-faint">Filtering is free — only scoring uses tokens.</span>
+        <span className="text-2xs text-faint">{t("Filtering is free — only scoring uses tokens.")}</span>
       </div>
     </div>
   );

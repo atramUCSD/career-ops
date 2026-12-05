@@ -11,16 +11,32 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
 import type { WatchedCompany } from "@/lib/portals-config.mjs";
 import { showPortalsSetup } from "@/lib/portals-setup.mjs";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
+import type { T } from "@/lib/i18n";
 
 type Company = { name: string; status: string; detail: string };
 type Result = { available: boolean; configured: boolean; companies: Company[]; error?: string };
 
-const TONE: Record<string, { dot: string; label: string; tone: "good" | "warn" | "bad" | "muted" }> = {
-  live: { dot: "bg-good", label: "live", tone: "good" },
-  empty: { dot: "bg-warn", label: "live · empty", tone: "warn" },
-  broken: { dot: "bg-bad", label: "broken", tone: "bad" },
-  skipped: { dot: "bg-faint", label: "no ATS", tone: "muted" },
+const TONE: Record<string, { dot: string; tone: "good" | "warn" | "bad" | "muted" }> = {
+  live: { dot: "bg-good", tone: "good" },
+  empty: { dot: "bg-warn", tone: "warn" },
+  broken: { dot: "bg-bad", tone: "bad" },
+  skipped: { dot: "bg-faint", tone: "muted" },
 };
+
+function portalStatusLabel(t: T, status: string): string {
+  switch (status) {
+    case "live":
+      return t("live");
+    case "empty":
+      return t("live · empty");
+    case "broken":
+      return t("broken");
+    default:
+      return t("no ATS");
+  }
+}
 const ORDER: Record<string, number> = { broken: 0, empty: 1, live: 2, skipped: 3 };
 
 export function PortalsView({
@@ -32,6 +48,7 @@ export function PortalsView({
   missing?: boolean;
   target?: string;
 }) {
+  const t = useT();
   const [res, setRes] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
   const { jobs, startJob } = useJobs();
@@ -66,67 +83,73 @@ export function PortalsView({
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" onClick={check} loading={loading}>
           {!loading && <Radar aria-hidden className="size-4" />}
-          Check portal health
+          {t("Check portal health")}
         </Button>
-        {loading && <span className="text-xs text-faint">Probing each company&apos;s ATS… (~30–60s)</span>}
+        {loading && <span className="text-xs text-faint">{t("Probing each company's ATS… (~30–60s)")}</span>}
       </div>
 
         {!res && watched.length > 0 && <WatchedList watched={watched} />}
 
         {res && !res.available && !res.error && (
           <Card inset className="mt-4 border-dashed bg-surface/30 text-sm text-muted">
-          <code className="text-foreground">verify-portals.mjs</code> not found — this needs a complete career-ops
-          checkout (the web orchestrates the core&apos;s validator).
+          {rich(t("<code>verify-portals.mjs</code> not found — this needs a complete career-ops checkout (the web orchestrates the core's validator)."), {
+            code: (c) => <code className="text-foreground">{c}</code>,
+          })}
         </Card>
       )}
       {res && !res.available && res.error && (
         <p className="mt-4 rounded-xl border border-bad/30 bg-bad-soft p-4 text-sm text-muted">
-          <span className="font-medium text-bad-text">The portal check did not finish</span> — no
-          portal was verified, so none is shown as healthy. Try again, or run{" "}
-          <code className="text-foreground">node verify-portals.mjs</code> to see why.{" "}
+          {rich(t("<b>The portal check did not finish</b> — no portal was verified, so none is shown as healthy. Try again, or run <code>node verify-portals.mjs</code> to see why."), {
+            b: (c) => <span className="font-medium text-bad-text">{c}</span>,
+            code: (c) => <code className="text-foreground">{c}</code>,
+          })}{" "}
           <code className="break-all font-mono text-xs text-faint">{res.error}</code>
         </p>
       )}
       {showPortalsSetup(missing, res) && (
         <Card inset className="mt-4 border-dashed bg-surface/30 text-sm text-muted">
-          No <code className="break-all text-foreground">{target}</code> yet. Copy{" "}
-          <code className="text-foreground">templates/portals.example.yml</code> to{" "}
-          <code className="break-all text-foreground">{target}</code> and list the companies to watch. A health check does not create that file.
+          {rich(t("No {target} yet. Copy <code2>templates/portals.example.yml</code2> to {target} and list the companies to watch. A health check does not create that file."), {
+            target: <code className="break-all text-foreground">{target}</code>,
+            code2: (c) => <code className="text-foreground">{c}</code>,
+          })}
         </Card>
       )}
 
       {res && res.configured && (
         <div className="mt-6">
           <p className="text-sm text-muted">
-            <span className="tabular-nums text-brand-text">{liveN}</span> live ·{" "}
-            <span className="tabular-nums text-bad-text">{broken.length}</span> broken ·{" "}
-            <span className="tabular-nums">{companies.length}</span> tracked
+            {rich(t("{live} live · {broken} broken · {total} tracked"), {
+              live: <span className="tabular-nums text-brand-text">{liveN}</span>,
+              broken: <span className="tabular-nums text-bad-text">{broken.length}</span>,
+              total: <span className="tabular-nums">{companies.length}</span>,
+            })}
           </p>
           {broken.length > 0 && (
             <Card inset tone="bad" className="mt-3 text-sm">
               <span className="font-medium text-bad-text">
-                {broken.length} {broken.length === 1 ? "company silently drops" : "companies silently drop"} from every
-                scan
+                {t.n(broken.length, "{n} company silently drops from every scan", "{n} companies silently drop from every scan")}
               </span>{" "}
               <span className="text-muted">
-                — their careers link is broken. Fix the <code>careers_url</code> in <code>portals.yml</code> (or ask the
-                assistant to repair them).
+                {rich(t("— their careers link is broken. Fix the <code>careers_url</code> in <code2>portals.yml</code2> (or ask the assistant to repair them)."), {
+                  code: (c) => <code>{c}</code>,
+                  code2: (c) => <code>{c}</code>,
+                })}
               </span>
             </Card>
           )}
           <ul className="mt-4 divide-y divide-border rounded-xl border border-border bg-surface/40">
             {sorted.map((c) => {
-              const t = TONE[c.status] ?? TONE.skipped;
+              const tone = TONE[c.status] ?? TONE.skipped;
               return (
                 <li key={c.name} className="flex items-center gap-3 px-4 py-3">
                   <CompanyLogo name={c.name} size={20} />
-                  <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", t.dot)} />
+                  <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
                   <span className="min-w-0 truncate text-sm font-medium">{c.name}</span>
                   <span className="truncate font-mono max-sm:hidden text-xs text-faint">{c.detail}</span>
                   <div className="ml-auto flex shrink-0 items-center gap-2">
-                    {c.status === "broken" && <FixAffordance company={c.name} job={fixByCompany.get(c.name)} onFix={() => startJob({ title: `Fix · ${c.name}`, subtitle: "repair portal slug", kind: "fix-portal", input: c.name, page: "/portals" })} />}
-                    <Badge tone={t.tone} className="text-2xs">
-                      {t.label}
+                    {c.status === "broken" && <FixAffordance company={c.name} job={fixByCompany.get(c.name)} onFix={() => startJob({ title: t("Fix · {company}", { company: c.name }), subtitle: t("repair portal slug"), kind: "fix-portal", input: c.name, page: "/portals" })} />}
+                    <Badge tone={tone.tone} className="text-2xs">
+                      {portalStatusLabel(t, c.status)}
                     </Badge>
                   </div>
                 </li>
@@ -140,16 +163,17 @@ export function PortalsView({
 }
 
 function FixAffordance({ company, job, onFix }: { company: string; job?: Job; onFix: () => void }) {
+  const t = useT();
   if (job?.status === "running")
     return (
       <Link href={`/jobs/${job.id}`} className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-text focus-ring max-sm:min-h-11">
-        <Loader2 aria-hidden className="size-3 motion-safe:animate-spin" /> Fixing…
+        <Loader2 aria-hidden className="size-3 motion-safe:animate-spin" /> {t("Fixing…")}
       </Link>
     );
   if (job?.status === "done")
     return (
       <Link href={`/jobs/${job.id}`} className="inline-flex items-center rounded-md text-xs font-medium text-brand-text focus-ring max-sm:min-h-11">
-        repaired · re-check
+        {t("repaired · re-check")}
       </Link>
     );
   return (
@@ -158,22 +182,24 @@ function FixAffordance({ company, job, onFix }: { company: string; job?: Job; on
       variant="secondary"
       size="sm"
       onClick={onFix}
-      title={`Have the agent repair ${company}'s portal slug`}
+      title={t("Have the agent repair {company}'s portal slug", { company })}
       aria-label={`Fix ${company}`}
     >
-      <Wrench aria-hidden className="size-3" /> Fix
+      <Wrench aria-hidden className="size-3" /> {t("Fix")}
     </Button>
   );
 }
 
 function WatchedList({ watched }: { watched: WatchedCompany[] }) {
+  const t = useT();
   const scanned = watched.filter((c) => c.enabled).length;
   return (
     <div className="mt-5">
       <p className="text-sm text-muted">
-        <span className="tabular-nums text-foreground">{scanned}</span> scanned ·{" "}
-        <span className="tabular-nums">{watched.length - scanned}</span> paused · run a health check to see which boards
-        still answer
+        {rich(t("{scanned} scanned · {paused} paused · run a health check to see which boards still answer"), {
+          scanned: <span className="tabular-nums text-foreground">{scanned}</span>,
+          paused: <span className="tabular-nums">{watched.length - scanned}</span>,
+        })}
       </p>
       <ul className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface/40">
         {watched.map((c, i) => (
@@ -183,7 +209,7 @@ function WatchedList({ watched }: { watched: WatchedCompany[] }) {
             <span className="truncate font-mono text-xs text-faint">{c.host}</span>
             {!c.enabled && (
               <span className="ml-auto shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-2xs font-semibold text-muted">
-                paused
+                {t("paused")}
               </span>
             )}
           </li>

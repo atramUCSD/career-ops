@@ -9,6 +9,25 @@ import { Field } from "@/components/ui/field";
 import { ATS_LABEL, ATS_SOURCES, cleanChips, type AtsSource, type EmployerSource, type ExploreFilters } from "@/lib/explore";
 import { commitsOnPaste, commitsOnType, splitChipText } from "@/lib/chip-text.mjs";
 import { CHINA_PRESET, CHINA_SOURCES, EMPLOYER_LABEL } from "@/lib/employer-preset.mjs";
+import { useT } from "@/components/i18n-provider";
+import type { T } from "@/lib/i18n";
+
+function translateRecency(t: T, label: string): string {
+  switch (label) {
+    case "24h":
+      return t("24h");
+    case "3d":
+      return t("3d");
+    case "7d":
+      return t("7d");
+    case "14d":
+      return t("14d");
+    case "30d":
+      return t("30d");
+    default:
+      return label;
+  }
+}
 
 const RECENCY = [
   { label: "24h", days: 1 },
@@ -45,6 +64,7 @@ function KeywordField({
   onChange: (v: string[]) => void;
 }) {
   const [draft, setDraft] = useState("");
+  const t = useT();
   // Split only on UNAMBIGUOUS item separators (comma / newline / semicolon) — never
   // bare spaces, which are legitimate inside multi-word entries ("AI platform",
   // "New York", "Costa Rica"). A space-only paste stays one chip on purpose (#1147).
@@ -60,7 +80,7 @@ function KeywordField({
         <span key={v} className={cn("co-fb__chip", tone === "inc" ? "inc" : "border-border bg-surface-muted text-muted")}>
           {tone === "exc" && <Ban aria-hidden className="size-3 opacity-70" />}
           {v}
-          <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="rounded-full focus-ring">
+          <button type="button" aria-label={t("Remove {value}", { value: v })} onClick={() => onChange(values.filter((x) => x !== v))} className="rounded-full focus-ring">
             <X aria-hidden className="size-3" />
           </button>
         </span>
@@ -106,7 +126,8 @@ const QUOTE_HINT_CITY = "explore-quote-hint-city";
 const QUOTE_HINT_MORE = "explore-quote-hint-more";
 
 function QuoteHint({ id }: { id: string }) {
-  return <p id={id} className="mt-1.5 text-2xs text-faint">An entry with a comma goes in double quotes: &quot;Portland, OR&quot;.</p>;
+  const t = useT();
+  return <p id={id} className="mt-1.5 text-2xs text-faint">{t("An entry with a comma goes in double quotes: \"Portland, OR\".")}</p>;
 }
 
 export function FilterBuilder({
@@ -122,6 +143,7 @@ export function FilterBuilder({
 }) {
   const employer = filters.preset === CHINA_PRESET;
   const [advanced, setAdvanced] = useState(false);
+  const t = useT();
   const set = (patch: Partial<ExploreFilters>) => onChange({ ...filters, ...patch });
   const toggleAts = (a: AtsSource) => {
     const has = filters.ats.includes(a);
@@ -134,11 +156,11 @@ export function FilterBuilder({
       <style>{STYLE}</style>
 
       <fieldset>
-        <legend className="mb-1.5 text-sm font-medium text-foreground">Discovery sources</legend>
+        <legend className="mb-1.5 text-sm font-medium text-foreground">{t("Discovery sources")}</legend>
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="inline-flex items-center gap-2 max-sm:min-h-11">
             <input type="radio" name="explore-preset" className="size-4 accent-brand focus-ring" checked={!employer} onChange={() => set({ preset: undefined })} />
-            Public ATS network
+            {t("Public ATS network")}
           </label>
           <label className="inline-flex items-center gap-2 max-sm:min-h-11">
             <input
@@ -148,7 +170,7 @@ export function FilterBuilder({
               checked={employer}
               onChange={() => set({ preset: CHINA_PRESET, employers: [...CHINA_SOURCES] as EmployerSource[] })}
             />
-            China employer preset
+            {t("China employer preset")}
           </label>
         </div>
       </fieldset>
@@ -156,7 +178,7 @@ export function FilterBuilder({
       {employer && (
         <Card inset>
           <fieldset aria-describedby="employer-scope employer-selection">
-            <legend className="mb-2 text-sm font-medium text-foreground">Employers</legend>
+            <legend className="mb-2 text-sm font-medium text-foreground">{t("Employers")}</legend>
             <div className="flex flex-wrap gap-4">
               {CHINA_SOURCES.map((id) => (
                 <label key={id} className="inline-flex items-center gap-2 text-sm max-sm:min-h-11">
@@ -177,41 +199,41 @@ export function FilterBuilder({
               ))}
             </div>
             <p id="employer-selection" className="mt-2 text-xs text-muted">
-              {filters.employers?.length ? "Only selected employers will be scanned." : "Select at least one employer to start a scan."}
+              {filters.employers?.length ? t("Only selected employers will be scanned.") : t("Select at least one employer to start a scan.")}
             </p>
             <p id="employer-scope" className="mt-2 text-xs text-muted">
-              Employer selection does not guarantee mainland-China, technical or experienced-hire eligibility. Check the original JD. Role and location terms are optional; unknown locations may remain, and remote titles may match. Locations are term filters, not eligibility checks. No posting-date cutoff applies. Other ATS filters are inactive for this preset. Coverage is limited to 10 pages per employer; limits or source problems are reported as incomplete.
+              {t("Employer selection does not guarantee mainland-China, technical or experienced-hire eligibility. Check the original JD. Role and location terms are optional; unknown locations may remain, and remote titles may match. Locations are term filters, not eligibility checks. No posting-date cutoff applies. Other ATS filters are inactive for this preset. Coverage is limited to 10 pages per employer; limits or source problems are reported as incomplete.")}
             </p>
           </fieldset>
         </Card>
       )}
 
-      <Field label="Roles to find" hint={filters.positive.length === 0 ? (employer ? "empty = all titles" : "empty = every fresh posting") : undefined}>
-        <KeywordField values={filters.positive} tone="inc" placeholder="AI platform, ML infrastructure, staff engineer…" ariaLabel="Roles to find" onChange={(v) => set({ positive: v })} />
+      <Field label={t("Roles to find")} hint={filters.positive.length === 0 ? (employer ? t("empty = all titles") : t("empty = every fresh posting")) : undefined}>
+        <KeywordField values={filters.positive} tone="inc" placeholder={t("AI platform, ML infrastructure, staff engineer…")} ariaLabel={t("Roles to find")} onChange={(v) => set({ positive: v })} />
         {!employer && seededFrom.length > 0 && filters.positive.length > 0 && (
-          <p className="mt-1.5 text-xs text-faint">Seeded from your {seededFrom.join(" + ")} — edit freely.</p>
+          <p className="mt-1.5 text-xs text-faint">{t("Seeded from your {sources} — edit freely.", { sources: seededFrom.join(" + ") })}</p>
         )}
       </Field>
 
       {!employer && (
-        <Field label="Exclude">
-          <KeywordField values={filters.negative} tone="exc" placeholder="manager, sales, contract…" ariaLabel="Exclude" onChange={(v) => set({ negative: v })} />
+        <Field label={t("Exclude")}>
+          <KeywordField values={filters.negative} tone="exc" placeholder={t("manager, sales, contract…")} ariaLabel={t("Exclude")} onChange={(v) => set({ negative: v })} />
         </Field>
       )}
 
       <Field
         label={
           <span className="inline-flex items-center gap-1.5">
-            <MapPin aria-hidden className="size-3.5 text-muted" /> City or location
+            <MapPin aria-hidden className="size-3.5 text-muted" /> {t("City or location")}
           </span>
         }
-        hint="matches any city, region, country, or Remote"
+        hint={t("matches any city, region, country, or Remote")}
       >
         <KeywordField
           values={filters.allow}
           tone="inc"
-          placeholder='Toronto, "Portland, OR", Remote…'
-          ariaLabel="City or location"
+          placeholder={t("Toronto, \"Portland, OR\", Remote…")}
+          ariaLabel={t("City or location")}
           describedBy={QUOTE_HINT_CITY}
           onChange={(v) => set({ allow: v })}
         />
@@ -224,12 +246,12 @@ export function FilterBuilder({
           <Field
             label={
               <span className="inline-flex items-center gap-1.5">
-                <Clock aria-hidden className="size-3.5 text-muted" /> Posted within
+                <Clock aria-hidden className="size-3.5 text-muted" /> {t("Posted within")}
               </span>
             }
-            hint="postings published in this window"
+            hint={t("postings published in this window")}
           >
-            <div role="group" aria-label="Posted within" className="inline-flex rounded-xl border border-border bg-surface p-0.5">
+            <div role="group" aria-label={t("Posted within")} className="inline-flex rounded-xl border border-border bg-surface p-0.5">
               {RECENCY.map((r) => (
                 <button
                   key={r.days}
@@ -241,15 +263,15 @@ export function FilterBuilder({
                     filters.sinceDays === r.days ? "bg-brand-soft text-brand-text" : "text-muted hover:text-foreground",
                   )}
                 >
-                  {r.label}
+                  {translateRecency(t, r.label)}
                 </button>
               ))}
             </div>
           </Field>
         </div>
 
-        <Field label="Sources" hint={filters.ats.length === 0 ? "pick at least one" : undefined}>
-          <div role="group" aria-label="Sources" className="flex flex-wrap gap-1.5">
+        <Field label={t("Sources")} hint={filters.ats.length === 0 ? t("pick at least one") : undefined}>
+          <div role="group" aria-label={t("Sources")} className="flex flex-wrap gap-1.5">
             {ATS_SOURCES.map((a) => {
               const on = filters.ats.includes(a);
               return (
@@ -281,7 +303,7 @@ export function FilterBuilder({
         className="-ml-2 text-muted"
       >
         <SlidersHorizontal aria-hidden className="size-3.5" />
-        More location controls &amp; scan depth
+        {t("More location controls & scan depth")}
         <ChevronDown aria-hidden className={cn("size-3.5 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out", advanced && "rotate-180")} />
       </Button>
       )}
@@ -289,21 +311,21 @@ export function FilterBuilder({
       {!employer && advanced && (
         <Card inset className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Always include" hint="rescues a multi-location posting">
-              <KeywordField values={filters.alwaysAllow} tone="inc" placeholder="Toronto…" ariaLabel="Always include" describedBy={QUOTE_HINT_MORE} onChange={(v) => set({ alwaysAllow: v })} />
+            <Field label={t("Always include")} hint={t("rescues a multi-location posting")}>
+              <KeywordField values={filters.alwaysAllow} tone="inc" placeholder={t("Toronto…")} ariaLabel={t("Always include")} describedBy={QUOTE_HINT_MORE} onChange={(v) => set({ alwaysAllow: v })} />
             </Field>
-            <Field label="Exclude locations" hint="unless Always include also matches">
-              <KeywordField values={filters.block} tone="exc" placeholder="India…" ariaLabel="Exclude locations" describedBy={QUOTE_HINT_MORE} onChange={(v) => set({ block: v })} />
+            <Field label={t("Exclude locations")} hint={t("unless Always include also matches")}>
+              <KeywordField values={filters.block} tone="exc" placeholder={t("India…")} ariaLabel={t("Exclude locations")} describedBy={QUOTE_HINT_MORE} onChange={(v) => set({ block: v })} />
             </Field>
           </div>
-          <Field label="Never include" hint="hard reject — overrides Always include">
-            <KeywordField values={filters.blockHard} tone="exc" placeholder="USA, Brazil…" ariaLabel="Never include" describedBy={QUOTE_HINT_MORE} onChange={(v) => set({ blockHard: v })} />
+          <Field label={t("Never include")} hint={t("hard reject — overrides Always include")}>
+            <KeywordField values={filters.blockHard} tone="exc" placeholder={t("USA, Brazil…")} ariaLabel={t("Never include")} describedBy={QUOTE_HINT_MORE} onChange={(v) => set({ blockHard: v })} />
             <QuoteHint id={QUOTE_HINT_MORE} />
           </Field>
-          <Field label="Scan depth" hint={`${filters.limitPerAts} companies / source`}>
+          <Field label={t("Scan depth")} hint={t("{n} companies / source", { n: filters.limitPerAts })}>
             <input
               type="range"
-              aria-label="Scan depth"
+              aria-label={t("Scan depth")}
               min={50}
               max={500}
               step={50}

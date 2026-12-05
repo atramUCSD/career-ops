@@ -26,6 +26,9 @@ import { StatusWriteError, writeAssistantStatus } from "@/lib/assistant-status-w
 import { postAssistantWrite } from "@/lib/assistant-file-write.mjs";
 import { cn } from "@/lib/cn";
 import { CONFIG_KEY, subscribeConfig } from "@/lib/config-events.mjs";
+import { useT } from "@/components/i18n-provider";
+import { rich } from "@/lib/i18n/rich";
+import type { T } from "@/lib/i18n";
 
 // ── message model: messages are PART arrays so a live worker card can render
 // inline next to text, both fed by the single JobsProvider store ──────────────
@@ -34,7 +37,7 @@ type Part =
   | { type: "note"; text: string }
   | { type: "card"; jobId: string }
   | { type: "batch"; batchId: string; jobIds: string[] }
-  | { type: "confirm"; cid: string; summary: string; state: "pending" | "saving" | "done" | "cancelled" | "failed"; message?: string; statusChange?: undefined }
+  | { type: "confirm"; cid: string; summary: string; state: "pending" | "saving" | "done" | "not-started" | "cancelled" | "failed"; message?: string; statusChange?: undefined }
   | StatusConfirmationPart;
 type Msg = { role: "user" | "assistant"; parts: Part[] };
 type RequestFeedback = { id: number; phase: "working" | "ready" | "error"; announce: boolean };
@@ -60,13 +63,19 @@ const PANEL_CLASS: Record<PanelSize, string> = {
 // The composer grows with its content (a pasted CV, a long answer) up to a cap
 // that scales with the panel, instead of staying a one-line box that scrolls.
 const INPUT_MAX_PX: Record<PanelSize, number> = { compact: 128, wide: 240, full: 360 };
-const SIZE_LABEL: Record<PanelSize, string> = { compact: "Wider", wide: "Full screen", full: "Compact" };
+function sizeLabel(t: T, size: PanelSize): string {
+  switch (size) {
+    case "compact":
+      return t("Wider");
+    case "wide":
+      return t("Full screen");
+    case "full":
+      return t("Compact");
+  }
+}
 // back-compat shims — the old directives still work, mapped onto the registry
 const NAV_RE = /<<\s*go:\s*(\/[a-z0-9/_-]*)\s*>>/gi;
 const REMEMBER_RE = /<<\s*remember:\s*([^>]+?)\s*>>/gi;
-
-const GREETING =
-  "Hi — I'm your career-ops assistant. I can walk you through onboarding, answer questions about your pipeline, or take you where you need to go. What would you like to do?";
 
 // ── envelope parsing: act ONLY on complete <<act:ID {json}>> envelopes ────────
 function codeRanges(s: string): [number, number][] {
@@ -146,6 +155,10 @@ function msgText(m: Msg): string {
 }
 
 export function AssistantConsole() {
+  const t = useT();
+  const greeting = t(
+    "Hi — I'm your career-ops assistant. I can walk you through onboarding, answer questions about your pipeline, or take you where you need to go. What would you like to do?",
+  );
   const [open, setOpen] = useState(false);
   const [cliId, setCliId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -183,10 +196,12 @@ export function AssistantConsole() {
   const latestReplyIndex = messages.findLastIndex((m) => m.role === "assistant");
   const latestReply = messages[latestReplyIndex];
   const pendingConfirmations = messages.reduce((count, m) => count + (m.role === "assistant" ? m.parts.filter((p) => p.type === "confirm" && p.state === "pending").length : 0), 0);
-  const confirmationText = pendingConfirmations ? ` ${pendingConfirmations} ${pendingConfirmations === 1 ? "action needs" : "actions need"} confirmation.` : "";
-  const feedbackText = requestFeedback?.phase === "working" ? `Processing your request.${confirmationText}`
-    : requestFeedback?.phase === "error" ? "Request failed. Review the error."
-    : requestFeedback?.phase === "ready" ? `Reply ready.${confirmationText}` : "";
+  const confirmationText = pendingConfirmations
+    ? ` ${t.n(pendingConfirmations, "{n} action needs confirmation.", "{n} actions need confirmation.")}`
+    : "";
+  const feedbackText = requestFeedback?.phase === "working" ? `${t("Processing your request.")}${confirmationText}`
+    : requestFeedback?.phase === "error" ? t("Request failed. Review the error.")
+    : requestFeedback?.phase === "ready" ? `${t("Reply ready.")}${confirmationText}` : "";
 
   // Only request transitions notify. Tokens, card decisions and history mounts
   // do not. Mark closed-panel events consumed so reopening never replays them.
@@ -362,7 +377,7 @@ export function AssistantConsole() {
   async function chatRequest(url: string, init?: RequestInit) {
     const response = await fetch(url, init);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Conversation request failed");
+    if (!response.ok) throw new Error(data.error || t("Conversation request failed"));
     return data;
   }
   async function refreshChats() {
@@ -375,7 +390,7 @@ export function AssistantConsole() {
     let snapshot: Msg[];
     try { snapshot = cleanMessages(messagesRef.current) as Msg[]; }
     catch (e) {
-      const error = e instanceof Error ? e : new Error("Conversation could not be saved");
+      const error = e instanceof Error ? e : new Error(t("Conversation could not be saved"));
       setSaveError(error.message);
       return Promise.reject(error);
     }
@@ -395,10 +410,10 @@ export function AssistantConsole() {
         try {
           await refreshChats();
         } catch (e) {
-          throw new ChatHistoryRefreshError(e instanceof Error ? e.message : "Conversation history could not be refreshed");
+          throw new ChatHistoryRefreshError(e instanceof Error ? e.message : t("Conversation history could not be refreshed"));
         }
       } catch (e) {
-        setSaveError(e instanceof Error ? e.message : "Conversation was not saved");
+        setSaveError(e instanceof Error ? e.message : t("Conversation was not saved"));
         throw e;
       }
     });
@@ -442,7 +457,7 @@ export function AssistantConsole() {
         setMessages(next);
         await refreshChats();
         setChatReady(true);
-      } catch (e) { if (!cancelled) setSaveError(e instanceof Error ? e.message : "Could not load conversations"); }
+      } catch (e) { if (!cancelled) setSaveError(e instanceof Error ? e.message : t("Could not load conversations")); }
     }
     void restore();
     return () => { cancelled = true; };
@@ -487,7 +502,7 @@ export function AssistantConsole() {
       statusRuns.current.clear();
       setRequestFeedback(null);
       setAnnouncement("");
-    } catch (e) { setSaveError(e instanceof Error ? e.message : "Could not switch conversations"); }
+    } catch (e) { setSaveError(e instanceof Error ? e.message : t("Could not switch conversations")); }
     finally { finishConversationAction(() => setChatPending(false)); }
   }
   function exportChat() {
@@ -502,7 +517,7 @@ export function AssistantConsole() {
   }
   async function discardAndStartChat() {
     if (busy || chatPending || !chatReady) return;
-    if (!window.confirm("Discard unsaved changes and start a new conversation? Saved conversations stay on disk. Export this conversation first if you want to keep the unsaved text.")) return;
+    if (!window.confirm(t("Discard unsaved changes and start a new conversation? Saved conversations stay on disk. Export this conversation first if you want to keep the unsaved text."))) return;
     setChatPending(true);
     try {
       // Let writes already in flight finish before changing the active id.
@@ -581,13 +596,13 @@ export function AssistantConsole() {
       setRequestFeedback(null);
       setAnnouncement("");
       await refreshChats();
-    } catch (e) { setSaveError(e instanceof Error ? e.message : "Could not delete conversation"); }
-    finally { finishConversationAction(() => setChatPending(false), '[aria-label="New chat"]'); }
+    } catch (e) { setSaveError(e instanceof Error ? e.message : t("Could not delete conversation")); }
+    finally { finishConversationAction(() => setChatPending(false), `[aria-label="${t("New chat")}"]`); }
   }
 
   useEffect(() => {
-    if (open && messages.length === 0) setMessages([{ role: "assistant", parts: [{ type: "text", text: GREETING }] }]);
-  }, [open, messages.length]);
+    if (open && messages.length === 0) setMessages([{ role: "assistant", parts: [{ type: "text", text: greeting }] }]);
+  }, [open, messages.length, greeting]);
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages]);
@@ -618,24 +633,23 @@ export function AssistantConsole() {
 
   function appendCards(info: DoneInfo) {
     const ids = info.jobIds ?? [];
-    if (!ids.length) {
-      if (info.note) appendParts([{ type: "note", text: info.note }]);
-      return;
-    }
-    if (info.batchId && ids.length > 1) appendParts([{ type: "batch", batchId: info.batchId, jobIds: ids }]);
-    else appendParts(ids.map((jobId) => ({ type: "card" as const, jobId })));
+    const parts: Part[] = info.batchId && ids.length > 1
+      ? [{ type: "batch", batchId: info.batchId, jobIds: ids }]
+      : ids.map((jobId) => ({ type: "card", jobId }));
+    if (info.note) parts.push({ type: "note", text: info.note });
+    if (parts.length) appendParts(parts);
   }
 
   function buildCtx(): ActionCtx {
     return {
+      t,
       push: (p) => router.push(p),
       replace: (p) => router.replace(p),
       startJob,
       inbox: pipelineRef.current.inbox,
       applications: pipelineRef.current.applications,
       jobForUrl: (url) => {
-        const m = jobsRef.current.filter((j) => j.input === url).sort((a, b) => b.startedAt - a.startedAt);
-        return m[0];
+        return jobsRef.current.find((j) => j.kind === "evaluate" && j.input === url);
       },
       estimateCost: (kind, count) => estimateRunCost(jobsRef.current, kind, count),
       rememberFact: (fact) => {
@@ -661,24 +675,20 @@ export function AssistantConsole() {
       writeProfile: (patch) =>
         postAssistantWrite("/api/profile", patch).then((failure) => {
           if (!failure) router.refresh();
-          return failure ? `Your profile was NOT saved: ${failure}.` : null;
+          return failure ? t("Your profile was NOT saved: {failure}.", { failure }) : null;
         }),
       writePortals: (roles, location) =>
         postAssistantWrite("/api/portals", { roles, location }).then((failure) =>
-          failure ? `Your scan targets were NOT saved: ${failure}.` : null,
+          failure ? t("Your scan targets were NOT saved: {failure}.", { failure }) : null,
         ),
-      writePersonalization: (patch) => {
-        fetch("/api/personalization", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })
-          .then(async (r) => {
-            // A refused or failed write must not pass for a saved one: the route
-            // answers 409/500 with the reason, and the file is left as it was.
-            if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error || `HTTP ${r.status}`);
-            router.refresh();
-            // The onboarding panel listens for this to refetch section state.
-            window.dispatchEvent(new CustomEvent("co-onboarding-changed"));
-          })
-          .catch((e) => appendParts([{ type: "note", text: `Your personalization was NOT saved: ${e instanceof Error ? e.message : "the request failed"}` }]));
-      },
+      writePersonalization: (patch) =>
+        postAssistantWrite("/api/personalization", patch).then((failure) => {
+          if (failure) return t("Your personalization was NOT saved: {failure}", { failure });
+          router.refresh();
+          // The onboarding panel listens for this to refetch section state.
+          window.dispatchEvent(new CustomEvent("co-onboarding-changed"));
+          return null;
+        }),
     };
   }
 
@@ -725,7 +735,7 @@ export function AssistantConsole() {
       entry.settled = !retryable;
       if (!retryable) entry.run = undefined;
       update({ state: known && !error.unconfirmed ? "failed" : "unconfirmed", retryable,
-        message: known ? error.message : "The status change could not be confirmed. Check the current tracker status before trying again." });
+        message: known ? error.message : t("The status change could not be confirmed. Check the current tracker status before trying again.") });
     } finally {
       entry.pending = false;
     }
@@ -734,30 +744,36 @@ export function AssistantConsole() {
   function resolveConfirm(cid: string, accept: boolean) {
     if (statusRuns.current.has(cid)) { void resolveStatusConfirm(cid, accept); return; }
     const run = confirmRuns.current.get(cid);
+    if (!run) return;
     confirmRuns.current.delete(cid);
-    const info = accept && run ? run() : null;
+    const info = accept ? run() : null;
     // A write card stays "saving" until its write settles, so a chat saved in
     // between records it as unconfirmed, never done. Matched by cid, so a write
     // that settles after the user switched chats updates only the card that
     // started it, never the chat now on screen.
     void info?.failure
-      ?.catch(() => "The write could not be confirmed.")
+      ?.catch(() => t("The write could not be confirmed."))
       .then((message) => {
-        setMessages((ms) => ms.map((m) => ({ ...m,
-          parts: m.parts.map((p) => p.type === "confirm" && !p.statusChange && p.cid === cid
-            ? (message ? { ...p, state: "failed" as const, message } : { ...p, state: "done" as const }) : p),
-        })));
+        setMessages((ms) => ms.map((m) => {
+          if (!m.parts.some((p) => p.type === "confirm" && !p.statusChange && p.cid === cid)) return m;
+          const parts: Part[] = m.parts.map((p) => p.type === "confirm" && !p.statusChange && p.cid === cid
+            ? (message ? { ...p, state: "failed", message } : { ...p, state: "done", message: "✓ saved" }) : p);
+          if (!message && info.note) parts.push({ type: "note", text: info.note });
+          return { ...m, parts };
+        }));
       });
+    const state = !accept ? "cancelled" : info?.failure ? "saving" : info?.jobIds?.length === 0 ? "not-started" : "done";
     setMessages((ms) =>
       ms.map((m) => {
         if (!m.parts.some((p) => p.type === "confirm" && p.cid === cid)) return m;
         const parts: Part[] = m.parts.map((p) =>
-          p.type === "confirm" && p.cid === cid ? { ...p, state: !accept ? "cancelled" : info?.failure ? "saving" : "done" } : p,
+          p.type === "confirm" && !p.statusChange && p.cid === cid ? { ...p, state } : p,
         );
         if (info?.jobIds?.length) {
           if (info.batchId && info.jobIds.length > 1) parts.push({ type: "batch", batchId: info.batchId, jobIds: info.jobIds });
           else parts.push(...info.jobIds.map((jobId) => ({ type: "card" as const, jobId })));
         }
+        if (info?.note && !info.failure) parts.push({ type: "note", text: info.note });
         return { ...m, parts };
       }),
     );
@@ -791,7 +807,7 @@ export function AssistantConsole() {
     const text = (forced ?? input).trim();
     if (!text || busy || !cliId || !chatReady || chatPending) return;
     if (forced === undefined) setInput("");
-    const history = messages.filter((m) => msgText(m) && msgText(m) !== GREETING).map((m) => ({ role: m.role, content: msgText(m) }));
+    const history = messages.filter((m) => msgText(m) && msgText(m) !== greeting).map((m) => ({ role: m.role, content: msgText(m) }));
     const next: Msg[] = [...messages, { role: "user", parts: [{ type: "text", text }] }, { role: "assistant", parts: [{ type: "text", text: "" }] }];
     messagesRef.current = next;
     setMessages(next);
@@ -813,7 +829,7 @@ export function AssistantConsole() {
       if (!res.ok || !res.body) {
         failed = true;
         const err = await res.json().catch(() => ({}));
-        setStreamText(`⚠️ ${err.error || "Assistant unavailable."}`);
+        setStreamText(`⚠️ ${err.error || t("Assistant unavailable.")}`);
         return;
       }
       const reader = res.body.getReader();
@@ -875,11 +891,13 @@ export function AssistantConsole() {
       // action-only response still counts, without approving its confirmation.
       if (!display.trim() && !hasActionOutput) {
         failed = true;
-        setStreamText("_(no output — is the CLI authenticated?)_");
+        setStreamText(t("_(no output — is the CLI authenticated?)_"));
       }
     } catch (error) {
       failed = true;
-      setStreamText(reachedAssistant ? "⚠️ Connection error." : `⚠️ Request not sent: ${error instanceof Error ? error.message : "conversation could not be saved"}`);
+      setStreamText(reachedAssistant ? t("⚠️ Connection error.") : t("⚠️ Request not sent: {error}", {
+        error: error instanceof Error ? error.message : t("conversation could not be saved"),
+      }));
     } finally {
       // flushChat already exposes save failures via its existing alert.
       setRequestFeedback({ id: requestId, phase: failed ? "error" : "ready", announce: reachedAssistant });
@@ -908,34 +926,34 @@ export function AssistantConsole() {
     const chips: { label: string; send: string }[] = [];
     const rep = pathname.match(/^\/pipeline\/(.+)$/);
     if (rep) {
-      chips.push({ label: "Why this score?", send: "Walk me through why this offer scored the way it did — strengths and red flags." });
-      chips.push({ label: "Should I apply?", send: "Given my profile, should I apply to this one? Be honest." });
-      chips.push({ label: "Draft a cover letter", send: "Draft a short, sharp cover letter for this role." });
+      chips.push({ label: t("Why this score?"), send: "Walk me through why this offer scored the way it did — strengths and red flags." });
+      chips.push({ label: t("Should I apply?"), send: "Given my profile, should I apply to this one? Be honest." });
+      chips.push({ label: t("Draft a cover letter"), send: "Draft a short, sharp cover letter for this role." });
       return chips;
     }
     const pending = pipeline.inbox.filter((j) => !j.done);
     if (!pipeline.applications.length && !pending.length) {
       return [
-        { label: "Help me get set up", send: "Help me get started with career-ops — what do you need from me?" },
-        { label: "Improve my CV", send: "Look at my CV and suggest the highest-impact improvements." },
+        { label: t("Help me get set up"), send: "Help me get started with career-ops — what do you need from me?" },
+        { label: t("Improve my CV"), send: "Look at my CV and suggest the highest-impact improvements." },
       ];
     }
     if (pending.length) {
       const counts = new Map<string, number>();
       for (const j of pending) counts.set(j.company, (counts.get(j.company) ?? 0) + 1);
       const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (top && top[1] > 1) chips.push({ label: `Evaluate all ${top[0]} (${top[1]})`, send: `Evaluate all the pending ${top[0]} postings in my inbox.` });
-      chips.push({ label: `Triage inbox (${pending.length})`, send: `I have ${pending.length} postings in my inbox — which should I evaluate first, and why?` });
+      if (top && top[1] > 1) chips.push({ label: t("Evaluate all {company} ({count})", { company: top[0], count: top[1] }), send: `Evaluate all the pending ${top[0]} postings in my inbox.` });
+      chips.push({ label: t("Triage inbox ({count})", { count: pending.length }), send: `I have ${pending.length} postings in my inbox — which should I evaluate first, and why?` });
     }
     const strong = pipeline.applications.filter((a) => scoreNum(a.score) >= 4.5).length;
-    if (strong) chips.push({ label: "Strong matches to act on", send: "Show me my strongest matches (4.5+) I haven't applied to yet, and tell me which to prioritise." });
-    chips.push({ label: "What should I do today?", send: "Look at my pipeline and tell me the 3 highest-leverage things I should do today." });
+    if (strong) chips.push({ label: t("Strong matches to act on"), send: "Show me my strongest matches (4.5+) I haven't applied to yet, and tell me which to prioritise." });
+    chips.push({ label: t("What should I do today?"), send: "Look at my pipeline and tell me the 3 highest-leverage things I should do today." });
     return chips.slice(0, 4);
-  }, [pathname, pipeline.inbox, pipeline.applications]);
+  }, [pathname, pipeline.inbox, pipeline.applications, t]);
 
   return (
     <>
-      <div role="status" aria-label="Assistant request status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
+      <div role="status" aria-label={t("Assistant request status")} aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
       {!open && (
         <Button
           ref={openerRef}
@@ -947,7 +965,7 @@ export function AssistantConsole() {
           aria-label="Open assistant"
         >
           <CoMark size={26} />
-          Ask
+          {t("Ask")}
         </Button>
       )}
 
@@ -962,16 +980,16 @@ export function AssistantConsole() {
           <header className="flex items-center gap-2.5 border-b border-border px-4 py-3">
             <CoMark size={26} />
             <div className="flex-1">
-              <div id={panelTitleId} className="text-sm font-semibold tracking-tight">Assistant</div>
-              <div className="text-xs text-faint">{cliId ? `via ${cliId}` : "no CLI configured"}</div>
+              <div id={panelTitleId} className="text-sm font-semibold tracking-tight">{t("Assistant")}</div>
+              <div className="text-xs text-faint">{cliId ? t("via {cliId}", { cliId }) : t("no CLI configured")}</div>
             </div>
-            <Button variant="ghost" size="icon-sm" onClick={cycleSize} className="text-muted" aria-label={SIZE_LABEL[size]} title={SIZE_LABEL[size]}>
+            <Button variant="ghost" size="icon-sm" onClick={cycleSize} className="text-muted" aria-label={sizeLabel(t, size)} title={sizeLabel(t, size)}>
               {size === "full" ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => void selectChat()} disabled={busy || chatPending || !chatReady} className="text-muted" aria-label="New chat" title="New chat">
+            <Button variant="ghost" size="icon-sm" onClick={() => void selectChat()} disabled={busy || chatPending || !chatReady} className="text-muted" aria-label={t("New chat")} title={t("New chat")}>
               <RotateCcw aria-hidden className="size-4" />
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={closeAssistant} className="text-muted" aria-label="Close assistant">
+            <Button variant="ghost" size="icon-sm" onClick={closeAssistant} className="text-muted" aria-label={t("Close assistant")}>
               <X aria-hidden className="size-4" />
             </Button>
           </header>
@@ -1000,13 +1018,13 @@ export function AssistantConsole() {
                     }
                   }}
                   className="min-w-0 flex-1 rounded-md border border-control-border bg-surface px-2.5 py-1 text-sm text-foreground field-focus"
-                  placeholder="Conversation name"
-                  aria-label="Conversation name"
+                  placeholder={t("Conversation name")}
+                  aria-label={t("Conversation name")}
                 />
-                <Button variant="ghost" size="icon-sm" onClick={() => commitRename(titleDraft, true)} className="shrink-0 text-muted" aria-label="Save name" title="Save name">
+                <Button variant="ghost" size="icon-sm" onClick={() => commitRename(titleDraft, true)} className="shrink-0 text-muted" aria-label={t("Save name")} title={t("Save name")}>
                   <Check aria-hidden className="size-3.5" />
                 </Button>
-                <Button variant="ghost" size="icon-sm" onClick={cancelRename} className="shrink-0 text-muted" aria-label="Cancel" title="Cancel">
+                <Button variant="ghost" size="icon-sm" onClick={cancelRename} className="shrink-0 text-muted" aria-label={t("Cancel")} title={t("Cancel")}>
                   <X aria-hidden className="size-3.5" />
                 </Button>
               </div>
@@ -1016,7 +1034,7 @@ export function AssistantConsole() {
                   <button
                     type="button"
                     role="combobox"
-                    aria-label="Conversation history"
+                    aria-label={t("Conversation history")}
                     aria-expanded={historyOpen}
                     aria-haspopup="listbox"
                     aria-controls={historyOpen ? historyListId : undefined}
@@ -1039,7 +1057,7 @@ export function AssistantConsole() {
                     }}
                     className="flex w-full items-center justify-between gap-1.5 rounded-md border border-control-border bg-surface px-2.5 py-1 text-left text-sm text-foreground focus-ring transition-colors duration-150 ease-out hover:border-brand/40 disabled:opacity-40 max-sm:min-h-11"
                   >
-                    <span className="truncate">{chats.find(c => c.id === (chats.some(x => x.id === activeChat.current.id) ? activeChat.current.id : ""))?.title || "New chat"}</span>
+                    <span className="truncate">{chats.find(c => c.id === (chats.some(x => x.id === activeChat.current.id) ? activeChat.current.id : ""))?.title || t("New chat")}</span>
                     <ChevronDown aria-hidden className={cn("size-3.5 shrink-0 text-muted motion-safe:transition-transform", historyOpen && "rotate-180")} />
                   </button>
                   {historyOpen && (
@@ -1082,7 +1100,7 @@ export function AssistantConsole() {
                           !chats.some(c => c.id === activeChat.current.id) ? "bg-surface-hover/60 font-medium text-brand-text" : "text-foreground"
                         )}
                       >
-                        New chat
+                        {t("New chat")}
                       </button>
                       {chats.map(c => {
                         const isSelected = c.id === activeChat.current.id;
@@ -1108,19 +1126,19 @@ export function AssistantConsole() {
                     </div>
                   )}
                 </div>
-                <Button variant="ghost" size="sm" className="text-muted" disabled={busy || chatPending || !activeChat.current.revision} onClick={startRename}>Rename</Button>
-                <Button variant="danger-ghost" size="sm" disabled={busy || chatPending || !activeChat.current.revision} onClick={() => void removeChat()}>Delete</Button>
+                <Button variant="ghost" size="sm" className="text-muted" disabled={busy || chatPending || !activeChat.current.revision} onClick={startRename}>{t("Rename")}</Button>
+                <Button variant="danger-ghost" size="sm" disabled={busy || chatPending || !activeChat.current.revision} onClick={() => void removeChat()}>{t("Delete")}</Button>
               </>
             )}
           </div>
-          {chatWarnings.map(warning => <div key={warning.id} role="alert" className="px-4 py-2 text-sm text-warn">{warning.error}. Other conversations are still available.</div>)}
+          {chatWarnings.map(warning => <div key={warning.id} role="alert" className="px-4 py-2 text-sm text-warn">{t("{error}. Other conversations are still available.", { error: warning.error })}</div>)}
           {saveError && <div role="alert" className="space-y-2 px-4 py-2 text-sm text-warn">
             <p>{saveError}</p>
             {chatReady ? <div className="flex flex-wrap gap-3">
-              <button className="underline" disabled={busy || chatPending} onClick={() => void flushChat().catch(() => {})}>Retry save</button>
-              <button className="underline" disabled={busy || chatPending} onClick={exportChat}>Export conversation</button>
-              <button className="underline" disabled={busy || chatPending} onClick={() => void discardAndStartChat()}>Discard unsaved changes and start new chat</button>
-            </div> : <button className="underline" onClick={() => window.location.reload()}>Reload</button>}
+              <button className="underline" disabled={busy || chatPending} onClick={() => void flushChat().catch(() => {})}>{t("Retry save")}</button>
+              <button className="underline" disabled={busy || chatPending} onClick={exportChat}>{t("Export conversation")}</button>
+              <button className="underline" disabled={busy || chatPending} onClick={() => void discardAndStartChat()}>{t("Discard unsaved changes and start new chat")}</button>
+            </div> : <button className="underline" onClick={() => window.location.reload()}>{t("Reload")}</button>}
           </div>}
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
             {messages.map((m, i) => {
@@ -1131,7 +1149,7 @@ export function AssistantConsole() {
                   key={i}
                   ref={i === latestReplyIndex ? latestReplyRef : undefined}
                   role={m.role === "assistant" ? "group" : undefined}
-                  aria-label={m.role === "assistant" ? (i === latestReplyIndex ? "Latest assistant reply" : "Assistant reply") : undefined}
+                  aria-label={m.role === "assistant" ? (i === latestReplyIndex ? t("Latest assistant reply") : t("Assistant reply")) : undefined}
                   tabIndex={m.role === "assistant" ? -1 : undefined}
                   className={cn("flex rounded focus-visible:outline-2 focus-visible:outline-brand", m.role === "user" ? "justify-end" : "justify-start")}
                 >
@@ -1182,13 +1200,13 @@ export function AssistantConsole() {
               onClick={() => setOpen(false)}
               className="mx-4 mb-2 flex items-center gap-2 rounded-xl border border-border bg-surface/50 px-3 py-2 text-xs text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus-ring-inset"
             >
-              <Settings aria-hidden className="size-3.5" /> Pick a CLI in Config to enable the assistant →
+              <Settings aria-hidden className="size-3.5" /> {t("Pick a CLI in Config to enable the assistant →")}
             </Link>
           )}
 
           <div className="border-t border-border px-4 py-3">
-            <label htmlFor={inputId} className="sr-only">Message to assistant</label>
-            <p id={inputHelpId} className="sr-only">Enter sends your message. Shift+Enter adds a new line.</p>
+            <label htmlFor={inputId} className="sr-only">{t("Message to assistant")}</label>
+            <p id={inputHelpId} className="sr-only">{t("Enter sends your message. Shift+Enter adds a new line.")}</p>
             <div className="flex items-end gap-2">
               {/* Textarea wraps itself in a field div, so the flex-1 goes on a wrapper. */}
               <div className="min-w-0 flex-1">
@@ -1204,7 +1222,7 @@ export function AssistantConsole() {
                       send();
                     }
                   }}
-                  placeholder={cliId ? "Ask anything…" : "Configure a CLI first"}
+                  placeholder={cliId ? t("Ask anything…") : t("Configure a CLI first")}
                   rows={1}
                   disabled={!cliId}
                   style={{ maxHeight: INPUT_MAX_PX[size] }}
@@ -1219,7 +1237,7 @@ export function AssistantConsole() {
                   void send();
                 }}
                 disabled={busy || chatPending || !chatReady || !input.trim() || !cliId}
-                aria-label="Send"
+                aria-label={t("Send")}
               >
                 {busy ? <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" /> : <Send aria-hidden className="size-4" />}
               </Button>
@@ -1232,12 +1250,12 @@ export function AssistantConsole() {
                     latestReplyRef.current?.focus({ preventScroll: true });
                     latestReplyRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
                   }} className="text-brand-text underline">
-                    {requestFeedback?.phase === "error" ? "Review error" : "Read latest reply"}
+                    {requestFeedback?.phase === "error" ? t("Review error") : t("Read latest reply")}
                   </button>
                 )}
                 {pendingConfirmations > 0 && (
                   <button type="button" onClick={() => scrollRef.current?.querySelector<HTMLElement>('[data-assistant-confirmation="pending"]')?.focus()} className="text-brand-text underline">
-                    Review pending actions
+                    {t("Review pending actions")}
                   </button>
                 )}
               </div>
@@ -1257,18 +1275,25 @@ export function AssistantConsole() {
           <div className="flex items-center gap-2 text-bad-text">
             <Trash2 aria-hidden className="size-4 shrink-0" />
             <h3 id="delete-chat-title" className="text-sm font-semibold text-foreground">
-              Delete conversation?
+              {t("Delete conversation?")}
             </h3>
           </div>
           <p className="text-xs text-muted">
-            This will permanently remove <span className="font-medium text-foreground">&ldquo;{activeChat.current.title || chats.find(c => c.id === activeChat.current.id)?.title || "this conversation"}&rdquo;</span> from disk. This cannot be undone.
+            {rich(t("This will permanently remove <b>“</b>{title}<b>”</b> from disk. This cannot be undone."), {
+              title: (
+                <span className="font-medium text-foreground">
+                  {activeChat.current.title || chats.find(c => c.id === activeChat.current.id)?.title || t("this conversation")}
+                </span>
+              ),
+              b: (c) => <span className="font-medium text-foreground">{c}</span>,
+            })}
           </p>
           <div className="flex items-center justify-end gap-2 pt-2">
             <Button variant="secondary" size="sm" onClick={() => setDeleteModalOpen(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="danger" size="sm" onClick={() => void confirmDeleteChat()} loading={chatPending}>
-              {!chatPending && <Trash2 aria-hidden className="size-3.5" />} Delete
+              {!chatPending && <Trash2 aria-hidden className="size-3.5" />} {t("Delete")}
             </Button>
           </div>
         </div>
@@ -1296,6 +1321,7 @@ function PartView({
   onConfirm: (cid: string, accept: boolean) => void;
   onOpen: () => void;
 }) {
+  const t = useT();
   if (part.type === "text") {
     if (!part.text.trim()) return null;
     return (
@@ -1317,7 +1343,7 @@ function PartView({
           href={`/jobs/${part.jobId}`}
           className="block rounded-xl border border-border bg-surface/40 p-2.5 text-xs text-muted transition-colors hover:text-foreground focus-ring-inset"
         >
-          Worker finished earlier — open log →
+          {t("Worker finished earlier — open log →")}
         </Link>
       );
     return <WorkerCard job={job} variant="inline" trailing={<OpenWorker job={job} />} />;
@@ -1328,7 +1354,7 @@ function PartView({
       <Card inset>
         <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
           <Sparkles aria-hidden className="size-3.5 text-brand-text" />
-          {part.jobIds.length} evaluations
+          {t("{n} evaluations", { n: part.jobIds.length })}
           <span className="ml-auto tabular-nums text-faint">
             {workerBatchSummary(children, part.jobIds.length)}
           </span>
@@ -1349,9 +1375,10 @@ function PartView({
 }
 
 function ConfirmationCard({ part, onConfirm }: {
-  part: Extract<Part, { type: "confirm" }>;
+  part: Extract<Part, { type: "confirm"; statusChange?: undefined }>;
   onConfirm: (cid: string, accept: boolean) => void;
 }) {
+  const t = useT();
   const id = useId();
   const summaryId = `${id}-summary`;
   const resultId = `${id}-result`;
@@ -1379,17 +1406,17 @@ function ConfirmationCard({ part, onConfirm }: {
       <div id={summaryId} className="text-xs font-medium text-foreground">{part.summary}</div>
       {part.state === "pending" ? (
         <div className="mt-2 flex gap-2">
-          <Button size="sm" aria-label={`Confirm: ${part.summary}`} onClick={(e) => decide(e.currentTarget, true)}>
-            Confirm
+          <Button size="sm" aria-label={t("Confirm: {summary}", { summary: part.summary })} onClick={(e) => decide(e.currentTarget, true)}>
+            {t("Confirm")}
           </Button>
-          <Button size="sm" variant="secondary" aria-label={`Cancel: ${part.summary}`} onClick={(e) => decide(e.currentTarget, false)}>
-            Cancel
+          <Button size="sm" variant="secondary" aria-label={t("Cancel: {summary}", { summary: part.summary })} onClick={(e) => decide(e.currentTarget, false)}>
+            {t("Cancel")}
           </Button>
         </div>
       ) : (
         <div ref={resultRef} tabIndex={-1} aria-labelledby={`${summaryId} ${resultId}`} className="mt-1 rounded-sm text-xs text-muted focus-ring">
           <span id={resultId} role={part.state === "failed" ? "alert" : undefined} className={part.state === "failed" ? "text-bad-text" : undefined}>
-            {part.state === "done" ? "✓ started" : part.state === "saving" ? "saving…" : part.state === "failed" ? part.message : "cancelled"}
+            {part.message ?? ({ done: t("✓ started"), saving: t("saving…"), failed: t("Save failed."), "not-started": t("Not started"), cancelled: t("cancelled") })[part.state]}
           </span>
         </div>
       )}
