@@ -961,7 +961,7 @@ export function AssistantConsole() {
           onClick={(e) => openAssistant(e.currentTarget)}
           onPointerEnter={loadMarkdown}
           onFocus={loadMarkdown}
-          className="fixed bottom-5 right-5 z-50 h-auto gap-2 bg-surface/90 py-1.5 pl-1.5 pr-4 shadow-raised backdrop-blur md-tall:bottom-24 md-tall:left-3 md-tall:right-auto md-tall:max-w-[13.5rem]"
+          className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-50 h-auto gap-2 bg-surface/90 py-1.5 pl-1.5 pr-4 shadow-raised backdrop-blur md-tall:bottom-24 md-tall:left-3 md-tall:right-auto md-tall:max-w-[13.5rem]"
           aria-label="Open assistant"
         >
           <CoMark size={26} />

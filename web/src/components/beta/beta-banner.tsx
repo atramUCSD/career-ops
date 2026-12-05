@@ -105,7 +105,7 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
         <>
           {/* bottom-5 left-5 mirrors Ask's bottom-5 right-5; z-40 keeps it under the mobile drawer (z-60) and dialogs. The sidebar has no room for it below md, where the aside is hidden. */}
           {/* h-10 matches Ask's 40px. Under sm the button alone is the face (44px, like Ask): the full pill collides with Ask on one row, and the version still reaches the report via the Dialog title and issue body. */}
-          <aside aria-label={t("Pre-release build")} className="fixed bottom-5 left-5 z-40 flex h-10 items-center gap-2 rounded-md border border-brand/30 bg-surface/90 px-3 text-xs shadow-raised backdrop-blur-md max-sm:h-auto max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none max-sm:backdrop-blur-none md:hidden">
+          <aside aria-label={t("Pre-release build")} className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-5 z-40 flex h-10 items-center gap-2 rounded-md border border-brand/30 bg-surface/90 px-3 text-xs shadow-raised backdrop-blur-md max-sm:h-auto max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none max-sm:backdrop-blur-none md:hidden">
             <span className="flex items-center gap-1.5 font-medium text-brand-text max-sm:hidden">
               <span aria-hidden className="size-1.5 rounded-full bg-brand motion-safe:animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_3]" />{" "}
               <span>
@@ -113,8 +113,8 @@ export function BetaBanner({ rail = false }: { rail?: boolean }) {
               </span>
             </span>
             {meta.sha && <span className="hidden font-mono text-faint sm:inline">{meta.sha}</span>}
-            <Button variant="soft" size="sm" onClick={openReport} className="ml-1 max-sm:ml-0">
-              <Bug aria-hidden className="size-3" /> {t("Report a bug")}
+            <Button variant="soft" size="sm" onClick={openReport} aria-label={t("Report a bug")} className="ml-1 max-sm:ml-0 max-sm:size-11 max-sm:p-0">
+              <Bug aria-hidden className="size-3 max-sm:size-4" /> <span className="max-sm:sr-only">{t("Report a bug")}</span>
             </Button>
           </aside>
         </>
