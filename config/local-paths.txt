@@ -34,3 +34,9 @@ personalization.mjs
 web/src/lib/core/tracker-lock.ts
 # PDF text-layer check (2026-11-23): fork-only scaffold from the AI job-hunt tooling research
 pdf-text-check.mjs
+# Posting-class scoring matrix (2026-12-04): fork-only, from the employer-tier and ranking research
+posting-class.mjs
+lib/posting-matrix.mjs
+lib/posting-class.mjs
+lib/posting-priority.mjs
+posting-matrix.defaults.yml

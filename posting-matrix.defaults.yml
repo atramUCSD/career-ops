@@ -1,0 +1,90 @@
+# Posting-class matrix: system defaults. A prior over what kind of posting this
+# is, used only to order work. It never moves the 1-5 Global score; Fit stays
+# the primary signal.
+#
+# Override any key from config/profile.yml under scoring.posting_matrix.
+# Learned rates in data/posting-matrix-learned.yml (calibrate() in
+# lib/posting-priority.mjs) replace the per-cell callback rates.
+version: 1
+
+# Three independent axes. Each axis's priors sum to 1. A cell is one value
+# per axis, e.g. halo/direct/active.
+axes:
+  employer: { halo: 0.15, growth: 0.25, established: 0.60 }
+  intermediary: { direct: 0.85, agency: 0.15 }
+  intent: { active: 0.75, evergreen: 0.15, ghost: 0.10 }
+
+# Signal log-likelihood ratios (natural log), per axis value. A value left out
+# is 0. Signals in the same group are correlated: their summed LLR per axis
+# value is clamped to +/- the group's cap, so three tier lists naming the same
+# company vote once, not three times.
+groups:
+  employer_tier: 3.0
+  repost: 2.5
+  liveness: 3.0
+  legitimacy: 2.5
+
+signals:
+  tag:big_tech:        { group: employer_tier, employer: { halo: 3.0, growth: -1.5 } }
+  tag:frontier_ai_lab: { group: employer_tier, employer: { halo: 2.5 } }
+  tag:quant:           { group: employer_tier, employer: { halo: 2.5 } }
+  tag:big_tech_peer:   { group: employer_tier, employer: { halo: 1.5 } }
+  tag:top_tech_2026:   { group: employer_tier, employer: { halo: 1.0 } }
+  tag:unicorn:         { group: employer_tier, employer: { growth: 2.0 } }
+  tag:growth:          { group: employer_tier, employer: { growth: 1.5 } }
+  tag:agency:          { intermediary: { agency: 4.0 } }
+  via_agency:          { intermediary: { agency: 4.0 } }
+  employer_withheld:   { intermediary: { agency: 2.5 } }
+  repost_2plus:        { group: repost, intent: { evergreen: 1.0, ghost: 0.7 } }
+  repost_4plus:        { group: repost, intent: { evergreen: 1.5, ghost: 1.0 } }
+  long_lived:          { intent: { evergreen: 0.8, ghost: 0.8 } }
+  evergreen_declared:  { intent: { evergreen: 2.5 } }
+  req_id:              { intent: { active: 0.7 } }
+  liveness_uncertain:  { group: liveness, intent: { ghost: 0.7 } }
+  liveness_expired:    { group: liveness, intent: { active: -3.0, ghost: 1.0 } }
+  legit_caution:       { group: legitimacy, intent: { ghost: 0.8 } }
+  legit_suspicious:    { group: legitimacy, intent: { ghost: 2.0 } }
+
+# Callback model per cell: logit(p) = base_logit + offsets of each axis value
+# + fit_slope * (Global - 3). No age term here: callback-score.mjs already
+# owns freshness. utility weights the payoff of a callback; cost is the
+# effort of applying, in the same units.
+callback:
+  base_logit: -2.2
+  fit_slope: 1.0
+  offsets:
+    employer: { halo: -0.8, growth: 0.2, established: 0 }
+    intermediary: { direct: 0, agency: -0.4 }
+    intent: { active: 0, evergreen: -1.2, ghost: -4.0 }
+utility:
+  employer: { halo: 1.5, growth: 1.1, established: 1.0 }
+  intermediary: { direct: 1.0, agency: 0.8 }
+cost:
+  intermediary: { direct: 0.05, agency: 0.03 }
+
+# Calibration: per-cell Beta prior of this strength (alpha + beta) centred on
+# the template rate; silence counts as a soft "no" that grows with age at this
+# half-life (censored likelihood).
+calibration:
+  prior_strength: 10
+  silence_half_life_days: 14
+
+# P(intent = ghost) at or above this, or long_lived plus evergreen_declared,
+# turns the recommendation into Research first. Never Skip.
+ghost_gate: 0.5
+
+# At most this many postings per company in the top of a ranked list.
+per_company_cap: 2
+
+# Employer tags. Matching is case-insensitive on the company name. Lists are
+# deliberately short consensus sets; add your own under scoring.posting_matrix.
+# There is no ghost tag: ghost is inferred per posting, never per employer.
+employers:
+  big_tech: [Alphabet, Google, Meta, Apple, Amazon, Microsoft, Netflix]
+  frontier_ai_lab: [OpenAI, Anthropic, Google DeepMind, xAI, Mistral AI]
+  quant: [Jane Street, Citadel, Citadel Securities, Two Sigma, Hudson River Trading, Jump Trading, D. E. Shaw, Optiver]
+  big_tech_peer: [Nvidia, Salesforce, Adobe, Uber, Airbnb, Stripe, LinkedIn, Oracle]
+  top_tech_2026: []
+  unicorn: []
+  growth: []
+  agency: [Robert Half, TEKsystems, Insight Global, Randstad, Kforce, Hays, Adecco, Aerotek, Apex Systems, Motion Recruitment, Michael Page, Experis]
