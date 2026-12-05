@@ -364,18 +364,22 @@ export function runWebCoreArgvContract() {
       CAREER_OPS_PORTALS: join(sandbox, 'no-portals.yml'),
     };
 
-    const lines = readFileSync(tracker, 'utf8').split('\n');
-    const columns = resolveColumns(lines);
-    const row = lines.map((line) => parseTrackerRow(line, columns)).find((candidate) => candidate?.num === 1);
+    // Read per call: the fork's prepare/approve probe adds a note to row 1
+    // first, and the row identity covers the Notes cell.
+    const rowIdentity = () => {
+      const lines = readFileSync(tracker, 'utf8').split('\n');
+      const columns = resolveColumns(lines);
+      return trackerRowIdentity(lines.map((line) => parseTrackerRow(line, columns)).find((candidate) => candidate?.num === 1));
+    };
     const fixtures = new Map([
-      ['{{report}}', reportFile],
-      ['{{cv}}', join(sandbox, 'cv.md')],
-      ['{{tracker-identity}}', trackerRowIdentity(row)],
+      ['{{report}}', () => reportFile],
+      ['{{cv}}', () => join(sandbox, 'cv.md')],
+      ['{{tracker-identity}}', rowIdentity],
     ]);
 
     for (const site of CALL_SITES) {
       if (site.probe === 'none') continue;
-      const resolved = site.args.map((arg) => fixtures.get(arg) ?? arg);
+      const resolved = site.args.map((arg) => fixtures.get(arg)?.() ?? arg);
       const argv = site.probe === 'flags-only' ? [...resolved, '--help'] : resolved;
       // Label with the TOKEN, not the resolved temp path: a failure message
       // naming /var/folders/…/T/co-web-argv-xyz/reports/… is unreadable and
