@@ -1,4 +1,5 @@
 import { readMachineSummary, scoreLevers } from "@/lib/machine-summary.mjs";
+import { leverCopy } from "@/lib/score-claims.mjs";
 
 type Item = { text: string; tag?: string };
 
@@ -11,7 +12,7 @@ function ItemList({ title, hint, items, dot }: { title: string; hint: string; it
       <ul className="mt-2 space-y-1.5">
         {items.map((item) => (
           <li key={item.text} className="flex items-start gap-2 text-sm text-foreground">
-            <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${dot}`} />
+            <span aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${dot}`} />
             <span className="min-w-0 flex-1">{item.text}</span>
             {item.tag && <span className="shrink-0 text-2xs uppercase tracking-wide text-faint">{item.tag}</span>}
           </li>
@@ -27,25 +28,26 @@ export function ScoreLevers({ report }: { report: string }) {
   const summary = readMachineSummary(report);
   if (!summary) return null;
   const { holding, close, verify, strengths } = scoreLevers(summary);
+  const copy = leverCopy();
   if (holding.length + close.length + verify.length + strengths.length === 0) return null;
   return (
     <section data-testid="score-levers" className="mt-4 rounded-2xl border border-border bg-surface/30 px-5 py-4">
-      <p className="font-mono text-2xs eyebrow text-faint">What would change this score</p>
+      <p className="font-mono text-2xs eyebrow text-faint">{copy.sectionTitle}</p>
       <div className="mt-3 grid gap-5 sm:grid-cols-2">
         <ItemList
-          title="Holding it down"
-          hint="Blockers and requirements with no evidence in your CV."
-          items={holding.map((l) => ({ text: l.text, tag: l.importance ?? "blocker" }))}
+          title={copy.holdingTitle}
+          hint={copy.holdingHint}
+          items={holding.map((l) => ({ text: l.text, tag: "blocker" }))}
           dot="bg-bad"
         />
         <ItemList
-          title="Close calls"
-          hint="Partly covered. Clearer CV evidence could raise the score."
-          items={close.map((l) => ({ text: l.text, tag: l.importance ?? undefined }))}
+          title={copy.closeTitle}
+          hint={copy.closeHint}
+          items={close.map((lever) => plain(lever.text))}
           dot="bg-warn"
         />
-        <ItemList title="Working for you" hint="Your strongest matches for this role." items={strengths.map(plain)} dot="bg-good" />
-        <ItemList title="Check before you trust it" hint="Open questions behind the score." items={verify.map(plain)} dot="bg-info" />
+        <ItemList title={copy.strengthsTitle} hint={copy.strengthsHint} items={strengths.map(plain)} dot="bg-good" />
+        <ItemList title={copy.verifyTitle} hint={copy.verifyHint} items={verify.map(plain)} dot="bg-info" />
       </div>
     </section>
   );

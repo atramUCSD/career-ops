@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { userRoot } from "@/lib/career-ops";
-import { atomicWrite, atomicWriteWithBackup } from "@/lib/core/safe-write";
+import { atomicWrite, atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
 import { withFileLock, FileBusyError } from "@/lib/core/file-lock";
+
 import { decideCvWrite } from "@/lib/cv-write.mjs";
 import { readJsonObject } from "@/lib/json-body";
 
@@ -20,9 +21,9 @@ export async function GET() {
   }
 }
 
-function readCv(): { exists: boolean; content: string } {
+function readCv(file: string): { exists: boolean; content: string } {
   try {
-    return { exists: true, content: fs.readFileSync(cvPath(), "utf8") };
+    return { exists: true, content: fs.readFileSync(file, "utf8") };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { exists: false, content: "" };
     throw err;
@@ -36,10 +37,11 @@ export async function POST(req: Request) {
     // Read, compare and write under one lock, or two tabs saving at once both
     // pass the expected-content check and the second silently wins.
     const result = await withFileLock(cvPath(), () => {
-      const decision = decideCvWrite(readCv(), body);
+      const target = resolveUserFileWriteTarget(cvPath());
+      const decision = decideCvWrite(readCv(target), body);
       if (!decision.ok) return decision;
-      if (decision.backup) return { ok: true as const, bak: atomicWriteWithBackup(cvPath(), body.content as string) };
-      atomicWrite(cvPath(), body.content as string);
+      if (decision.backup) return { ok: true as const, bak: atomicWriteWithBackup(target, body.content as string) };
+      atomicWrite(target, body.content as string);
       return { ok: true as const, bak: null };
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });

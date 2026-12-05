@@ -327,6 +327,13 @@ web/out/
 # data/ are ignored: this is someone else's CV, targeting and pipeline.
 /profiles/
 
+# harvest-buildlist.mjs output — a generated, user-specific company list
+# (which companies YOU chose to track), and its --resume progress file.
+# Regenerate with `npm run harvest:buildlist`.
+buildlist-*.yml
+buildlist-*.yml.progress.json
+
 # Fork: un-ignore the local-paths declaration so a clean checkout (fork CI)
 # sees it. Must stay after the ignore rule above; Git applies the last match (#4128).
 !config/local-paths.txt
+

@@ -33,6 +33,7 @@ import { FollowupsTableRowsSkeleton } from "@/components/page-loading-skeletons"
 import { startRouteProgress } from "@/components/route-progress";
 import { selectUpcomingFollowups } from "@/lib/core/followup-view.mjs";
 import { followupsSummarySlot } from "@/lib/followups-summary-slot.mjs";
+import { FOLLOWUPS_NETWORK_ERROR, followupsAfterRefreshFailure } from "@/lib/followups-refresh.mjs";
 
 // The /followups tracker: WHO needs a nudge today, HOW urgent, WHEN the next
 // touch is due, and the permanent history of every follow-up sent. The verdict
@@ -90,6 +91,7 @@ type CadenceResponse = {
   metadata: CadenceMetadata | null;
   entries: CadenceEntry[];
   upcoming?: CadenceEntry[];
+  refreshFailed?: boolean;
 };
 
 export function FollowupsView() {
@@ -106,9 +108,12 @@ export function FollowupsView() {
 
   const refetch = useCallback(() => {
     fetch("/api/followups?full=1")
-      .then((r) => r.json())
-      .then((d: CadenceResponse) => setData(d))
-      .catch(() => setData({ available: false, metadata: null, entries: [] }));
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      })
+      .then((d: CadenceResponse) => setData({ ...d, refreshFailed: false }))
+      .catch(() => setData((current) => followupsAfterRefreshFailure(current)));
   }, []);
   useEffect(refetch, [refetch]);
 
@@ -151,6 +156,9 @@ export function FollowupsView() {
   const meta = data?.available ? data.metadata : null;
 
   const filtering = tab !== "ALL" || q.trim().length > 0;
+  // A failed refresh with no list yet is not an empty cadence. A retained list
+  // still shows "No matches" when the filter hides every row.
+  const refreshWithoutAList = Boolean(data?.refreshFailed && !meta && entries.length === 0);
   const filtered = useMemo(() => {
     let rows = entries;
     if (tab !== "ALL") rows = rows.filter((e) => e.urgency.toUpperCase() === tab);
@@ -200,6 +208,8 @@ export function FollowupsView() {
     <span className="inline-flex items-center gap-1.5">
       <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" /> Computing cadence…
     </span>
+  ) : data.refreshFailed && !meta ? (
+    "Couldn't refresh"
   ) : !data.available || !meta ? (
     "Cadence unavailable"
   ) : (
@@ -214,7 +224,7 @@ export function FollowupsView() {
     <div className="mx-auto max-w-6xl px-4 py-6 max-sm:pb-24 sm:px-6 sm:py-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl tracking-tight text-landing">Follow-up Tracker</h1>
+          <h1 className="font-display text-2xl tracking-tight text-landing">Follow-ups</h1>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
           <p className="mt-2 max-w-3xl text-xs leading-relaxed text-faint">
             Use <span className="font-medium text-muted">Log</span> after you actually send an email, LinkedIn message, or call. The count and next date update automatically; status changes recalculate urgency, while <span className="font-medium text-muted">Next date</span> lets you pin a custom reminder.
@@ -271,10 +281,13 @@ export function FollowupsView() {
           {actionError}
         </p>
       )}
+      {data?.refreshFailed && (
+        <p role="alert" className="mt-3 text-sm text-bad-text">{FOLLOWUPS_NETWORK_ERROR}</p>
+      )}
 
-      {data && !data.available ? (
+      {data && !data.available && !data.refreshFailed ? (
         <EmptyPanel title="Cadence unavailable" body="The cadence engine (followup-cadence.mjs) returned nothing — check that the core scripts are present." />
-      ) : data && !isPending && filtered.length === 0 ? (
+      ) : refreshWithoutAList ? null : data && !isPending && filtered.length === 0 ? (
         filtering ? (
           <EmptyPanel title="No matches" body="Try a different urgency filter or clear the search." />
         ) : (
@@ -307,7 +320,9 @@ export function FollowupsView() {
                     </th>
                   );
                 })}
-                <th className="px-2.5 py-2.5 font-medium">Action</th>
+                <th className="sticky right-0 z-10 bg-background px-2.5 py-2.5 font-medium shadow-[-10px_0_12px_-10px_var(--shadow-deep)]">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border" aria-busy={!data || isPending}>
@@ -480,7 +495,7 @@ function FollowupRow({
         <td className={cn("px-2.5 py-3 tabular-nums", daysHeatClass(e.daysSinceLastFollowup))}>
           {e.daysSinceLastFollowup == null ? <span className="text-faint">—</span> : e.daysSinceLastFollowup}
         </td>
-        <td className="whitespace-nowrap px-2.5 py-3">
+        <td className="sticky right-0 z-10 whitespace-nowrap bg-background px-2.5 py-3 shadow-[-10px_0_12px_-10px_var(--shadow-deep)]">
           <span className="inline-flex items-center gap-0.5">
             <Button
               type="button"
@@ -496,17 +511,14 @@ function FollowupRow({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="sm"
               onClick={onPin}
               title={e.nextOverride ? `Next date pinned to ${e.nextOverride} — change or clear` : "Pin a custom next follow-up date"}
-              aria-label={
-                e.nextOverride
-                  ? `Change or clear the pinned date for ${e.company}`
-                  : `Pin a custom next follow-up date for ${e.company}`
-              }
+              aria-label={`Next date for ${e.company}`}
               className={cn("hover:bg-brand-soft hover:text-brand-text", e.nextOverride ? "text-brand-text" : "text-muted")}
             >
               <CalendarClock aria-hidden className="size-3.5" />
+              Next date
             </Button>
           </span>
         </td>

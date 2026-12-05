@@ -8,9 +8,10 @@ import type { ApplyIssue, DriveStep } from "@/lib/apply/issue";
 import { useApply } from "@/components/apply/apply-provider";
 import { needsLeaveConfirmation, resolveReturnPath } from "@/lib/apply/exit.mjs";
 import { markAppliedEnabled } from "@/lib/apply/mark-applied.mjs";
+import { showPrefilledBanner } from "@/lib/apply/prefilled-banner.mjs";
 import { reopenApplyOptions } from "@/lib/apply/reopen-options.mjs";
 import { checklistHrefFor } from "@/lib/apply/checklist-href.mjs";
-import { isResumeLabel } from "@/lib/apply/resume-label.mjs";
+import { resumeFieldNotice } from "@/lib/apply/handoff-gate.mjs";
 import type { ApplyField } from "@/lib/apply/extract";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
@@ -127,6 +128,7 @@ export function ApplyView() {
   const prefilling = a.status === "prefilling";
   const filling = a.status === "filling";
   const done = a.status === "done";
+  const prefilled = showPrefilledBanner(a.status, a.issues);
   const busy = opening || driving;
   const phase = busy ? 0 : prefilling ? 1 : 2;
 
@@ -222,8 +224,10 @@ export function ApplyView() {
                   field={f}
                   value={a.answers[f.id] ?? ""}
                   needs={!!a.meta[f.id]?.needsConfirmation}
+                  reason={a.meta[f.id]?.reason}
                   index={i}
                   drafting={prefilling}
+                  cvAttached={a.cvAttached}
                   onChange={(v) => a.setAnswer(f.id, v)}
                 />
               </div>
@@ -270,7 +274,7 @@ export function ApplyView() {
               </div>
             </section>
           )}
-          {done && (
+          {prefilled && (
             <Card inset tone="good" role="status" className="co-rise mt-4 flex items-start gap-2.5 text-sm">
               <CheckCircle2 aria-hidden className="mt-0.5 size-5 shrink-0 text-brand-text" />
               <div>
@@ -575,29 +579,52 @@ function FieldSkeleton() {
   );
 }
 
+function FileNotice({ label, cvAttached }: { label: string; cvAttached: boolean }) {
+  const notice = resumeFieldNotice({ label, cvAttached });
+  if (notice.claim) {
+    return (
+      <Card inset tone="good" className="flex items-center gap-2 px-3 py-2 text-sm text-brand-text">
+        <FileCheck2 aria-hidden className="size-4 shrink-0" /> {notice.text}
+      </Card>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-dashed border-border px-3 py-2 text-sm text-muted">
+      <Paperclip aria-hidden className="size-4 shrink-0" /> {notice.text}
+    </div>
+  );
+}
+
 function FieldRow({
   field: f,
   value,
   needs,
+  reason,
   index,
   drafting,
+  cvAttached,
   onChange,
 }: {
   field: ApplyField;
   value: string;
   needs: boolean;
+  /** Why the field was left for the user, e.g. an AI-directed question (#7193). */
+  reason?: string;
   index: number;
   drafting: boolean;
+  cvAttached: boolean;
   onChange: (v: string) => void;
 }) {
   const controlId = useId();
   const confirmationId = `${controlId}-confirmation`;
+  const reasonId = `${controlId}-reason`;
+  const describedBy = [needs ? confirmationId : null, reason ? reasonId : null].filter(Boolean).join(" ");
   // Announce the employer's requirement without imposing native validation on
   // this draft editor; the user still reviews/submits the real form separately.
   const controlProps = {
     id: controlId,
     "aria-required": f.required || undefined,
-    "aria-describedby": needs ? confirmationId : undefined,
+    "aria-describedby": describedBy || undefined,
   };
   const labelText = f.label || "Untitled field";
 
@@ -636,6 +663,7 @@ function FieldRow({
         {f.required && <Asterisk aria-hidden className="size-3 text-brand-text" />}
         {needs && <span id={confirmationId} className="ml-1 rounded-md bg-warn/15 px-1.5 py-0.5 text-2xs font-semibold text-warn">you confirm</span>}
       </div>
+      {reason && <p id={reasonId} className="mb-1.5 text-xs text-warn">{reason}</p>}
       {writing ? (
         <div aria-hidden className={cn("co-skel", f.type === "textarea" ? "h-20" : "h-9")} />
       ) : f.type === "textarea" ? (
@@ -654,15 +682,7 @@ function FieldRow({
           <input {...controlProps} type="checkbox" checked={value === "true" || value === "yes"} onChange={(e) => onChange(e.target.checked ? "true" : "")} className="size-4 accent-brand focus-ring" /> {f.label || "Yes"}
         </label>
       ) : f.type === "file" ? (
-        isResumeLabel(f.label) ? (
-          <Card inset tone="good" className="flex items-center gap-2 px-3 py-2 text-sm text-brand-text">
-            <FileCheck2 aria-hidden className="size-4 shrink-0" /> Your tailored CV (PDF) will be attached automatically — you can swap it on the real form.
-          </Card>
-        ) : (
-          <div className="flex items-center gap-2 rounded-xl border border-dashed border-border px-3 py-2 text-sm text-muted">
-            <Paperclip aria-hidden className="size-4 shrink-0" /> Attach this file yourself on the real form at the handoff.
-          </div>
-        )
+        <FileNotice label={f.label} cvAttached={cvAttached} />
       ) : (
         <Input {...controlProps} type={["email", "tel", "url", "number", "date"].includes(f.type) ? f.type : "text"} maxLength={f.maxLength} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={control} />
       )}

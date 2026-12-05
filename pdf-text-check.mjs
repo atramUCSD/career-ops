@@ -90,6 +90,18 @@ export function checkPdfText(pdfText, sourceText = '') {
 
 if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log([
+      'Usage: node pdf-text-check.mjs <cv.pdf> [--source <cv.html>] [--json]',
+      '',
+      'Reads a rendered CV PDF back the way an ATS parser would.',
+      '',
+      '  --source <cv.html>   check how much of the source HTML survives extraction',
+      '  --json               machine-readable output',
+      '  --help, -h           show this help',
+    ].join('\n'));
+    process.exit(0);
+  }
   const json = args.includes('--json');
   const si = args.indexOf('--source');
   const sourcePath = si >= 0 ? args[si + 1] : null;

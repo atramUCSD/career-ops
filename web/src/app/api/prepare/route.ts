@@ -22,12 +22,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveCli } from "@/lib/clis";
 import { spawnHeadlessCli } from "@/lib/spawn-cli.mjs";
+import { spillOversizedPrompt } from "@/lib/oversized-prompt.mjs";
 import { careerOpsRoot, profilePreamble, readApplications, readInbox, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
 import { canonicalizeStatus } from "@/lib/core/states";
 import { atomicWrite } from "@/lib/core/safe-write";
 import { acquireTrackerWrite, releaseTrackerWrite } from "@/lib/core/run-registry";
 import { runPrepareBatch, MAX_PREPARE_BATCH } from "@/lib/prepare-fanout.mjs";
 import { readJsonObject } from "@/lib/json-body";
+
+type SpawnOpts = Parameters<typeof spawnHeadlessCli>[2];
+type Fencing = Parameters<typeof spawnHeadlessCli>[3];
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -131,7 +135,27 @@ export async function POST(req: Request) {
         emit: send,
         signal,
         spawnFn: spawn,
-        spawnWorker: spawnHeadlessCli,
+        // A tailor prompt carries the whole JD and CV. Past the platform's
+        // command-line limit the spawn fails, so spill it to a file under the
+        // worker's cwd like every other CLI route.
+        spawnWorker: (
+          bin: string,
+          _args: string[],
+          opts: SpawnOpts,
+          fencing: Fencing,
+          input: { prompt: string; buildArgs: (p: string) => string[] },
+        ) => {
+          const spill = spillOversizedPrompt({ prompt: input.prompt, buildArgs: input.buildArgs, binPath: bin, fencing, root: careerOpsRoot() });
+          try {
+            const child = spawnHeadlessCli(bin, spill.args, opts, fencing);
+            child.once("close", () => spill?.cleanup?.());
+            child.once("error", () => spill?.cleanup?.());
+            return child;
+          } catch (error) {
+            spill?.cleanup?.();
+            throw error;
+          }
+        },
         atomicWrite,
         inbox: readInbox(),
         rootScript,

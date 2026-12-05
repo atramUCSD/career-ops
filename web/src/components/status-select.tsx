@@ -183,42 +183,58 @@ function StatusEditor({ n, current, inline = false, applicationLabel, onSaved, h
         }
       }}
       disabled={savingNow}
-      className="w-auto max-sm:min-h-11"
+      className={cn("w-auto max-sm:min-h-11", inline && "min-w-0 max-w-[calc(100%-2.5rem)]")}
     >
       {!known && <option value={shown}>{shown}</option>}
       {CANONICAL_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
     </Select>
   );
   return (
-    <span className="inline-flex flex-wrap items-center gap-2" aria-busy={savingNow} data-status-editor="">
-      {inline ? (editing || heldPending !== "") ? (
-        <>
-          {control}
-          <button type="button" aria-label={`Cancel editing status for ${label}`} title="Cancel" onClick={cancel} disabled={savingNow} className={buttonClass}>
-            <X aria-hidden="true" className="size-3.5" />
-          </button>
-        </>
-      ) : (
-        <>
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", statusDot(shown))} />
-            {shown}
+    <span className={cn("flex-wrap items-center gap-2", inline ? "flex w-full min-w-0" : "inline-flex")} aria-busy={savingNow} data-status-editor="">
+      {/* Flex wraps a line before it shrinks items, so min-w-0 on the label
+          cannot keep the edit button beside a long status. This group does
+          not wrap. The confirmation stays outside it and takes the next line. */}
+      <span className={inline ? "flex min-w-0 max-w-full flex-nowrap items-center gap-2" : "contents"}>
+        {inline ? (editing || heldPending !== "") ? (
+          <>
+            {control}
+            <button type="button" aria-label={`Cancel editing status for ${label}`} title="Cancel" onClick={cancel} disabled={savingNow} className={buttonClass}>
+              <X aria-hidden="true" className="size-3.5" />
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", statusDot(shown))} />
+              <span className="min-w-0 truncate" title={shown}>{shown}</span>
+            </span>
+            <button ref={pencil} type="button" aria-label={`Edit status for ${label}`} title="Edit status" onClick={() => { setError(""); onHeldSave?.({ type: "clear" }); setEditing(true); }} className={buttonClass}>
+              <Pencil aria-hidden="true" className="size-4" />
+            </button>
+          </>
+        ) : (
+          <>
+            {/* Inline label beside the control, so Select's stacked label prop does not fit here. */}
+            <label htmlFor={id} className="text-xs text-muted">
+              Status
+            </label>
+            {control}
+          </>
+        )}
+        {/* Always mounted per mode: a live region announces changes only if it existed before them. */}
+        {inline && (
+          <span role="status" className="inline-flex shrink-0">
+            {savingNow && <span className="text-xs text-faint">saving…</span>}
+            {saved && (
+              <span className="animate-terminal-popup inline-flex items-center gap-1 text-xs font-medium text-brand-text">
+                <Check aria-hidden="true" className="size-3" /> saved
+              </span>
+            )}
           </span>
-          <button ref={pencil} type="button" aria-label={`Edit status for ${label}`} title="Edit status" onClick={() => { setError(""); onHeldSave?.({ type: "clear" }); setEditing(true); }} className={buttonClass}>
-            <Pencil aria-hidden="true" className="size-4" />
-          </button>
-        </>
-      ) : (
-        <>
-          {/* Inline label beside the control, so Select's stacked label prop does not fit here. */}
-          <label htmlFor={id} className="text-xs text-muted">
-            Status
-          </label>
-          {control}
-        </>
-      )}
+        )}
+      </span>
       {pendingApplied && (
-        <span className="inline-flex items-center gap-2">
+        <span data-status-confirm="" className={cn("items-center gap-2", inline ? "flex basis-full whitespace-normal" : "inline-flex")}>
           <span className="text-xs text-foreground">{appliedAsk.prompt}</span>
           <button type="button" onClick={() => void confirmApplied()} disabled={savingNow} className="text-xs font-medium text-brand-text focus-ring disabled:opacity-60 max-sm:min-h-11">
             {appliedAsk.yesLabel}
@@ -228,15 +244,16 @@ function StatusEditor({ n, current, inline = false, applicationLabel, onSaved, h
           </button>
         </span>
       )}
-      {/* Always mounted: a live region announces changes only if it existed before them. */}
-      <span role="status" className="inline-flex">
-        {savingNow && <span className="text-xs text-faint">saving…</span>}
-        {saved && (
-          <span className="animate-terminal-popup inline-flex items-center gap-1 text-xs font-medium text-brand-text">
-            <Check aria-hidden className="size-3" /> saved
-          </span>
-        )}
-      </span>
+      {!inline && (
+        <span role="status" className="inline-flex">
+          {savingNow && <span className="text-xs text-faint">saving…</span>}
+          {saved && (
+            <span className="animate-terminal-popup inline-flex items-center gap-1 text-xs font-medium text-brand-text">
+              <Check aria-hidden="true" className="size-3" /> saved
+            </span>
+          )}
+        </span>
+      )}
       {errorShown && <span id={`${id}-error`} role="alert" className="basis-full whitespace-normal text-xs text-bad-text">{errorShown}</span>}
     </span>
   );

@@ -48,7 +48,7 @@ const SMALL_WORDS = new Set(['and', 'of', 'the', 'for', 'at', 'on', 'in', 'de', 
 
 /** @param {string} fragment */
 function visibleText(fragment) {
-  return decodeEntities(String(fragment ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  return decodeEntities(String(fragment ?? '').replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
 }
 
 /**

@@ -3,6 +3,7 @@
 import { use } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { ArrowLeft, Loader2, Wrench, CircleDot, Check, X, CirclePause } from "lucide-react";
 import { evaluationGateForJob, isLegacyMissingReportMessage, jobOutputForDisplay } from "@/lib/job-gate.mjs";
 import { notFound, useSearchParams } from "next/navigation";
@@ -15,6 +16,7 @@ import { HeroGlow } from "@/components/hero-glow";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { CoverAnswers } from "@/components/jobs/cover-answers";
 
 const PAGE = "mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8 max-sm:pb-24";
 
@@ -111,11 +113,13 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
           </ol>
         </section>
 
+        {job.kind === "cover" && <CoverAnswers brief={job.brief} />}
+
         {job.text && (
           <section>
             <h2 className="eyebrow mb-3 text-xs font-semibold text-muted">Output</h2>
             <Card className="report-prose bg-surface/40 [&>:last-child]:mb-0">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayOutput}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} {...noMarkdownImages}>{displayOutput}</ReactMarkdown>
             </Card>
             {displayOutput !== job.text && (
               <details className="mt-3 text-sm text-muted">

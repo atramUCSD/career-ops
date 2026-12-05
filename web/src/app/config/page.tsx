@@ -1,11 +1,12 @@
 import { homeData } from "@/lib/home/home-data";
 import { ConfigForm } from "@/components/config-form";
+import { FontSettings } from "@/components/font-settings";
 import { SettingsPanels } from "@/components/home/settings-panels";
 import { SETTINGS_SECTIONS } from "@/lib/home/settings-sections";
 
 export const dynamic = "force-dynamic"; // panels read the user's config files at request time
 
-const SECTIONS = [...SETTINGS_SECTIONS, { id: "engine", label: "AI engine" }];
+const SECTIONS = [...SETTINGS_SECTIONS, { id: "engine", label: "AI engine" }, { id: "appearance", label: "Appearance" }];
 
 export default async function ConfigPage() {
   const home = await homeData();
@@ -32,6 +33,7 @@ export default async function ConfigPage() {
       </header>
       <SettingsPanels home={home} />
       <ConfigForm />
+      <FontSettings />
     </div>
   );
 }

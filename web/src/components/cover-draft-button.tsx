@@ -10,17 +10,14 @@ import { coverDraftButtonState } from "@/lib/pdf-button-state.mjs";
 import { COVER_TONES } from "@/lib/cover-tones.mjs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select, Textarea } from "@/components/ui/field";
+import { COVER_QUESTIONS, storedCoverBrief } from "@/lib/cover-answers.mjs";
+
 import { pipelineQuery } from "@/lib/pipeline-navigation.mjs";
 
 // Fires the real career-ops `cover` mode (worker kind "cover") for THIS
 // application. cover.md will not draft until the candidate answers its four
 // Step 6 prompts, so the button opens those questions first. The draft lands in
 // the run log. Rendering it to PDF is still the CLI's Step 9.
-const QUESTIONS = [
-  { name: "why", label: "Why this role or company?", hint: "One or two angles: scale, mission, stage, or what you would learn." },
-  { name: "problem", label: "What problem would you solve for them?", hint: "The research step checks this against what the company says publicly." },
-  { name: "approach", label: "How would you approach it on day one?", hint: "One or two sentences. This is the most specific part of the letter." },
-] as const;
 
 export function CoverDraftButton({ n, company }: { n: string; company: string }) {
   const { jobs, startJob } = useJobs();
@@ -33,6 +30,9 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
     [jobs, n],
   );
   const state = coverDraftButtonState(job);
+  // savedBrief is lost when the user leaves the page, typically to read a failed
+  // run's log, so fall back to the answers that run kept (#7441).
+  const prefill = savedBrief ?? storedCoverBrief(job?.brief);
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -97,14 +97,16 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
       )}
       {open && (
         <form onSubmit={submit} aria-label="Cover letter questions" className="basis-full space-y-4 rounded-xl border border-border bg-surface p-4">
-          {QUESTIONS.map((q) => (
-            <Textarea key={q.name} name={q.name} label={q.label} hint={q.hint} required maxLength={1000} rows={2} defaultValue={savedBrief?.[q.name] ?? ""} />
+          {COVER_QUESTIONS.map((q) => (
+            <Textarea key={q.name} name={q.name} label={q.label} hint={q.hint} required maxLength={1000} rows={2} defaultValue={prefill?.[q.name] ?? ""} />
+
           ))}
-          <Select name="tone" label="Tone" defaultValue={savedBrief?.tone ?? "mirror"}>
+          <Select name="tone" label="Tone" defaultValue={prefill?.tone || "mirror"}>
             {Object.entries(COVER_TONES).map(([id, label]) => (
               <option key={id} value={id}>{label}</option>
             ))}
           </Select>
+
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm">
               <Mail aria-hidden className="size-3.5" /> Draft letter

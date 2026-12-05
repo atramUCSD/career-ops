@@ -4,9 +4,9 @@ import fs from "node:fs";
 import * as yaml from "js-yaml";
 import { codeFile, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
-import { atomicWriteWithBackup } from "@/lib/core/safe-write";
+import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
 import { withFileLock } from "@/lib/core/file-lock";
-import { getProfilePath } from "@/lib/core/profile-path.mjs";
+import { getProfilePath, coreProfileEnv } from "@/lib/core/profile-path.mjs";
 import { isMapping } from "@/lib/portals-config.mjs";
 import { firstProfileText } from "@/lib/profile-yaml-edit.mjs";
 import { PROFILE_CADENCE_KEYS, type ProfileCadenceKey } from "@/lib/followups";
@@ -61,7 +61,7 @@ async function readCoreDefaults(): Promise<Partial<Record<ProfileCadenceKey, num
   const stdout = await new Promise<string>((resolve) => {
     // process.execPath + windowsHide: see api/doctor/route.ts — a stale inherited
     // console kills every child with 0xC0000142 on Windows; never inherit one.
-    execFile(process.execPath, [script, "--json"], { cwd: resolveCodeRoot(process.cwd(), process.env), env, timeout: 12_000, windowsHide: true }, (_e, out) =>
+    execFile(process.execPath, [script, "--json"], { cwd: resolveCodeRoot(process.cwd(), process.env), env: coreProfileEnv(userRoot(), env), timeout: 12_000, windowsHide: true }, (_e, out) =>
       resolve(out || ""),
     );
   });
@@ -177,7 +177,7 @@ export async function POST(req: Request) {
       setIn(doc, ["followup_cadence"], cadence);
       if (enabled !== undefined) setIn(doc, ["follow_ups", "enabled"], enabled);
       const text = toYaml(doc, src);
-      atomicWriteWithBackup(file, text);
+      atomicWriteWithBackup(resolveUserFileWriteTarget(file), text);
       const saved = doc.toJS();
       return Response.json({ ok: true, revision: textRevision(text), followup_cadence: saved.followup_cadence, follow_ups: saved.follow_ups });
     });
