@@ -5,8 +5,9 @@
 import { pass, fail } from './helpers.mjs';
 import {
   diffRows, subjectFor, encodeMime, toBase64Url, composeBody, composeRun, DEFAULTS,
-  BAND_COLOR, loadConfig, weekStartOf, weekTop,
+  BAND_COLOR, loadConfig, weekStartOf, weekTop, cvSkillTerms, termPattern, weekSkills,
 } from '../notify-email.mjs';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -290,3 +291,58 @@ weekly.includes('Best of this week (since 2026-11-16)') && !noWeekly.includes('B
 weekly.indexOf('No new postings this run.') < weekly.indexOf('Best of this week')
   ? pass('a quiet run says so before the weekly table')
   : fail('the weekly table came before the quiet-run line');
+
+// ── weekly skills digest ─────────────────────────────────────────────────────
+
+const cv = `# Jo
+## Skills
+
+- **Languages:** C, C++, Python
+- **Design:** Adobe Creative Suite (Photoshop, Illustrator), WCAG & Section 508 Compliance
+- **Tools:** Linux (OpenSUSE/Ubuntu/Yocto Project custom distribution build)
+
+## Experience
+- Kafka at work`;
+const terms = cvSkillTerms(cv);
+['C', 'C++', 'Python', 'Adobe Creative Suite', 'Photoshop', 'Illustrator', 'WCAG', 'Section 508 Compliance', 'Linux', 'OpenSUSE']
+  .every(x => terms.includes(x)) && !terms.includes('Kafka') && !terms.some(x => /custom distribution/.test(x))
+  ? pass('the word bank is the CV Skills section, parentheticals split, long descriptions and other sections left out')
+  : fail(`cvSkillTerms returned ${terms.join(' | ')}`);
+
+const c = termPattern('C');
+c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access') && !c.test('Washington, D.C.') && !c.test('c programs')
+  ? pass('a one-letter skill matches the language, not C-suite, D.C. or lowercase prose')
+  : fail('termPattern("C") matched wrongly');
+
+{
+  const root = mkdtempSync(join(tmpdir(), 'skills-'));
+  mkdirSync(join(root, 'data/jd-cache'), { recursive: true });
+  const jd = (u, text) => writeFileSync(join(root, 'data/jd-cache', createHash('sha1').update(u).digest('hex') + '.txt'), text);
+  jd('https://x.test/a', 'We use Rust and C. Kubernetes a plus. Rust again.');
+  jd('https://x.test/b', 'Rust, Photoshop and Zephyr RTOS.');
+  jd('https://x.test/c', 'Kubernetes and Zephyr.');
+  jd('https://x.test/old', 'Rust Rust Rust');
+  jd('https://x.test/gated', 'Rust');
+  const firstSeen = new Map([
+    ['https://x.test/a', { seen: '2026-11-17' }], ['https://x.test/b', { seen: '2026-11-18' }],
+    ['https://x.test/c', { seen: '2026-11-18' }], ['https://x.test/old', { seen: '2026-11-10' }],
+    ['https://x.test/gated', { seen: '2026-11-18' }], ['https://x.test/unread', { seen: '2026-11-18' }],
+  ]);
+  const rows = ['a', 'b', 'c', 'old', 'unread'].map(k => row({ u: `https://x.test/${k}` })).concat(row({ u: 'https://x.test/gated', cb: 0 }));
+  const s = weekSkills({ rows, firstSeen, since: '2026-11-16', root, cv: cv + '\n- k8s', extra: ['Zephyr'] });
+  const by = Object.fromEntries(s.top.map(x => [x.name, x]));
+  s.found === 4 && s.read === 3
+    && by.Rust?.n === 2 && by.Rust.have === false
+    && by.Kubernetes?.n === 2 && by.Kubernetes.have === true
+    && by.Zephyr?.n === 2 && by.Zephyr.have === false
+    && !by.C && !by.Photoshop
+    ? pass('skills count once per posting this week, gated and older rows out, k8s on the CV counts as Kubernetes, singletons dropped')
+    : fail(`weekSkills returned ${JSON.stringify(s)}`);
+
+  const body = composeBody({ fresh: [], upgraded: [], cfg: { ...DEFAULTS }, model: { rows: [], expired: { count: 0 } }, date: '2026-11-19', weekStart: '2026-11-16', skills: s });
+  const none = composeBody({ fresh: [], upgraded: [], cfg: { ...DEFAULTS }, model: { rows: [], expired: { count: 0 } }, date: '2026-11-19', weekStart: '2026-11-16', skills: { found: 0, read: 0, top: [] } });
+  body.includes("Skills in this week's postings") && body.includes('not on your CV: <b>Rust</b> (2)') && !none.includes('Skills in this week')
+    ? pass('the body shows the skills chips and the top gaps, and no section when nothing repeats')
+    : fail('the skills section rendered wrongly');
+  rmSync(root, { recursive: true, force: true });
+}
