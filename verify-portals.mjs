@@ -1038,12 +1038,11 @@ const ICON = { live: '✅', empty: '🟡', missing: '❌', skipped: '➖' };
 // the scan reads the same board fine on its own schedule. These rows get their
 // own icon so the Portals page does not call them broken.
 const TRANSIENT_ICON = '⏳';
-const TRANSIENT_KINDS = new Set(['rate_limited', 'network', 'server']);
+const TRANSIENT_KINDS = new Set(['rate_limit', 'network', 'server']);
 
 const ERROR_KIND_LABEL = {
   slug_gone: 'slug not found',
   auth: 'auth blocked',
-  rate_limited: 'rate limited',
   network: 'network error',
   server: 'server error',
   rate_limit: 'rate limited',

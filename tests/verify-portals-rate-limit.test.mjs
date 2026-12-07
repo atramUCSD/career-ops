@@ -38,6 +38,8 @@ test('a rate-limited board is not reported as a healthy empty board', async () =
   const printed = lines.join('\n');
   assert.match(printed, /rate limited/);
   assert.doesNotMatch(printed, /live but empty/);
+  // /api/portals/verify maps ❌ to "broken"; a 429 says nothing about the URL.
+  assert.match(printed, /^\s*⏳ /);
 });
 
 test('a real empty board stays empty', async () => {

@@ -6152,7 +6152,9 @@ async function main() {
         // A 429 or a Cloudflare challenge is its own kind: classifyFetchError
         // files it under 'unknown', which reads like a broken board in
         // portal-health.tsv rather than one the edge turned away this run.
-        kind: rateLimited ? 'rate_limited' : classifyFetchError(err),
+        // Spelled as verify-portals' classifyFetchError spells it; rows before
+        // 2026-12-05 say rate_limited, which stats.mjs still reads.
+        kind: rateLimited ? 'rate_limit' : classifyFetchError(err),
         status: err.status ?? observation.lastStatus,
       };
       errors.push(entry);
@@ -7100,7 +7102,7 @@ async function main() {
     const rlRounds = rateLimitRoundsRun;
     console.log(`\n❌ ${failedBoards.size} board(s) NOT read this run — their postings were not seen (this is not an empty board):`);
     for (const { name, reason, kind } of failedBoards.values()) {
-      const after = kind === 'rate_limited' && rlRounds > 0 ? ` (still refused after ${rlRounds} retry round${rlRounds === 1 ? '' : 's'})` : '';
+      const after = kind === 'rate_limit' && rlRounds > 0 ? ` (still refused after ${rlRounds} retry round${rlRounds === 1 ? '' : 's'})` : '';
       console.log(`  ✗ ${name}: ${reason}${after}`);
     }
   }
