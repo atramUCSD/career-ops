@@ -468,12 +468,21 @@ function mentionsFineTuning(text) {
 }
 
 /**
+ * A client-rendered board's "Please enable JavaScript in your browser" banner
+ * (Apple, Paylocity, Jobicy) survives tag stripping into the cached
+ * description, and was counted as the posting asking for JavaScript. Only the
+ * verb form is page chrome: "JavaScript is required" can be a real ask.
+ */
+export const JS_NOTICE = /\b(?:enable|turn on|activate)\s+javascript\b/gi;
+
+/**
  * Extract the set of canonical skill names present in a free-text blob.
  * @param {string} text
  * @returns {Set<string>}
  */
 export function extractSkills(text) {
   if (!text) return new Set();
+  text = text.replace(JS_NOTICE, ' ');
   const found = new Set();
   for (const m of text.matchAll(SKILL_PATTERN)) {
     found.add(canonicalize(m[0]));

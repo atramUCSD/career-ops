@@ -44,7 +44,7 @@ import { writeFileAtomic } from './tracker-utils.mjs';
 import { analyzeFromContent, loadFollowupsEnabled } from './followup-cadence.mjs';
 import { getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
 import { localToday } from './lib/local-today.mjs';
-import { canonicalize, extractSkills } from './skill-extract.mjs';
+import { canonicalize, extractSkills, JS_NOTICE } from './skill-extract.mjs';
 import { knownSkillsText } from './upskill.mjs';
 
 // The scheduled path (scripts/alert.cmd under Task Scheduler) runs with a
@@ -288,7 +288,7 @@ export function weekSkills({ rows, firstSeen, since, root = ROOT, cv = '', profi
   for (const r of week) {
     const p = join(root, 'data/jd-cache', createHash('sha1').update(r.u).digest('hex') + '.txt');
     if (!existsSync(p)) continue;
-    const text = readFileSync(p, 'utf-8');
+    const text = readFileSync(p, 'utf-8').replace(JS_NOTICE, ' ');
     read++;
     const named = new Map([...extractSkills(text)].map(s => [key(s), s]));
     for (const [t, re] of own) if (!named.has(key(t)) && re.test(text)) named.set(key(t), t);

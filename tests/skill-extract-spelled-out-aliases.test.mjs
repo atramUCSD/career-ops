@@ -31,3 +31,8 @@ test('umbrella words stay out: "cloud" is not AWS', () => {
   assert.deepEqual(classifySkillGaps(['AWS'], cv('cloud')).gap, ['AWS']);
   assert.equal(extractSkills('- Cloud infrastructure').has('AWS'), false);
 });
+
+test('a board\'s "enable JavaScript" banner is page chrome, not a JavaScript ask', () => {
+  assert.equal(extractSkills('Please enable Javascript in your browser for best experience. Firmware in C.').has('JavaScript'), false);
+  assert.equal(extractSkills('Strong Python and JavaScript skills are required.').has('JavaScript'), true);
+});
