@@ -1235,6 +1235,29 @@ try {
     workdayModule.resetWorkdayRetryBudgets();
   }
 
+  // A Cloudflare challenge skips the tenant for the run after one request: it is
+  // a verdict on this client, so a second entry or page must not knock again.
+  {
+    workdayModule.resetWorkdayRetryBudgets();
+    const entry = { name: 'WallCo', careers_url: 'https://wallco.wd1.myworkdayjobs.com/careers' };
+    let calls = 0;
+    const challenged = async () => { calls++; const err = new Error('HTTP 429'); err.status = 429; err.cfMitigated = 'challenge'; throw err; };
+    const ctx = mkWorkdayCtx(challenged, { sleep: async () => {} });
+    const { errors } = await captureConsoleErrors(async () => {
+      for (let i = 0; i < 3; i++) {
+        try { await workday.fetch(entry, ctx); } catch { /* challenged */ }
+      }
+    });
+    if (calls === 1) pass('workday sends one request to a challenged tenant per run');
+    else fail(`workday challenged tenant: ${calls} requests, expected 1`);
+    if (errors.some(w => /wallco\.wd1\.myworkdayjobs\.com skipped for the rest of this run: Cloudflare challenge/.test(w))) {
+      pass('workday logs why a challenged tenant was skipped');
+    } else {
+      fail(`workday challenge skip warning: ${JSON.stringify(errors)}`);
+    }
+    workdayModule.resetWorkdayRetryBudgets();
+  }
+
 } catch (e) {
   fail(`workday provider tests crashed: ${e.message}`);
 }
