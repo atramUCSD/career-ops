@@ -45,6 +45,13 @@ alerts:
   dashboard_url: ""
   cloud_url: ""
 
+  # "Skills in this week's postings" counts the skills named in the
+  # descriptions of postings found since Monday and marks each as on your CV
+  # or not. The word bank is your CV's Skills section plus the shared
+  # vocabulary in skill-extract.mjs; list extra terms to watch here, such as
+  # a skill you are thinking of learning.
+  skill_terms: []
+
   # Google Calendar events for the few postings worth an evening slot
   # (calendar-alert.mjs, run by scripts/alert.cmd before the mail). Every rule
   # must pass. Needs GCAL_REFRESH_TOKEN: `node scripts/mint-gmail-token.mjs

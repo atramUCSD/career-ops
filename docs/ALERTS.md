@@ -205,6 +205,16 @@ reader cannot reach this machine. The digest uses the owner's follow-up
 cadence for every layer. It never wakes a quiet run: a mail goes out only
 when a posting is new, upgraded or retired.
 
+**Skills in this week's postings.** Every mail, owner's and each profile
+layer's, carries a word bank built from that layer's own files: the skills
+named in the cached descriptions (`data/jd-cache/`) of postings first seen
+since Monday, counted once per posting, top 18 with at least two mentions.
+Each is marked teal if the layer's `cv.md` or `config/profile.yml` has it and
+amber if not, and the three most-named amber skills are called out. The terms
+come from the CV's Skills section, the shared vocabulary in `skill-extract.mjs`,
+and `skill_terms` in `config/alerts.yml`. Postings gated to 0 are left out. A
+read failure logs `skills digest FAILED` and drops the section.
+
 ## Files
 
 | Path | Role |

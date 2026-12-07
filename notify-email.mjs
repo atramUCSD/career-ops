@@ -32,6 +32,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { buildModel } from './build-artifact.mjs';
@@ -43,6 +44,8 @@ import { writeFileAtomic } from './tracker-utils.mjs';
 import { analyzeFromContent, loadFollowupsEnabled } from './followup-cadence.mjs';
 import { getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
 import { localToday } from './lib/local-today.mjs';
+import { canonicalize, extractSkills } from './skill-extract.mjs';
+import { knownSkillsText } from './upskill.mjs';
 
 // The scheduled path (scripts/alert.cmd under Task Scheduler) runs with a
 // minimal environment and sources nothing, so without this the three GMAIL_*
@@ -76,6 +79,10 @@ export const DEFAULTS = {
   // to someone without this machine's dashboard needs.
   dashboard_url: '',
   cloud_url: '',
+  // Extra terms for the weekly skills digest, on top of the CV's Skills section
+  // and the shared vocabulary (skill-extract.mjs), which is software-heavy and
+  // so misses most of a designer's or a firmware engineer's words.
+  skill_terms: [],
 };
 
 export function loadConfig(root = ROOT) {
@@ -220,7 +227,96 @@ export function weekTop(rows, firstSeen, since, min) {
     .sort((a, b) => b.cb - a.cb);
 }
 
-export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '' }) {
+/**
+ * The CV's own word bank: the terms its Skills section lists, as written.
+ * "Adobe Creative Suite (Photoshop, Illustrator)" yields all three; a
+ * parenthetical longer than four words is a description, not a skill.
+ */
+export function cvSkillTerms(cv) {
+  const lines = String(cv ?? '').split('\n');
+  const start = lines.findIndex(l => /^#{1,3}\s.*skills/i.test(l));
+  if (start < 0) return [];
+  const end = lines.findIndex((l, i) => i > start && /^#{1,3}\s/.test(l));
+  const section = lines.slice(start + 1, end < 0 ? undefined : end).join('\n')
+    .replace(/\*\*[^*]+:\*\*/g, ',').replace(/^\s*[-*]\s+/gm, ',').replace(/\n\s*\n/g, ',').replace(/\s+/g, ' ');
+  const terms = [];
+  let depth = 0, item = '';
+  const take = s => {
+    // "WCAG & Section 508 Compliance" is two skills; " and " is left alone,
+    // since splitting "Survey Design and Analysis" would bank "Analysis".
+    for (const p of s.replace(/\([^)]*\)/g, '').split('&')) if (p.trim()) terms.push(p.trim().replace(/\s+/g, ' '));
+    for (const inner of s.match(/\(([^)]*)\)/g) || []) {
+      for (const p of inner.slice(1, -1).split(/[,/]/)) if (p.trim() && p.trim().split(' ').length <= 4) terms.push(p.trim());
+    }
+  };
+  for (const ch of section + ',') {
+    if (ch === ',' && !depth) { take(item); item = ''; continue; }
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    item += ch;
+  }
+  return [...new Set(terms.filter(s => /[a-z]/i.test(s) && s.split(' ').length <= 4))];
+}
+
+/**
+ * A term as a matcher. One or two letters ("C", "R") match case-sensitively and
+ * not inside "C-suite", "D.C." or "C++", or every posting would name them.
+ */
+export function termPattern(term) {
+  const e = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return term.length <= 2
+    ? new RegExp(`(?<![\\w+#.\\-/])${e}(?![\\w+#\\-/]|\\.\\w)`)
+    : new RegExp(`(?<![\\w+#])${e}(?![\\w+#])`, 'i');
+}
+
+/**
+ * Skills named in the descriptions of this week's postings, counted once per
+ * posting, each marked by whether the recipient's CV or profile has it. The
+ * word bank is the recipient's own (CV Skills section plus alerts.yml
+ * skill_terms) over the shared vocabulary, so a profile layer gets its own.
+ * Only descriptions enrich-jd.mjs has cached are read; gated rows (match 0) are
+ * left out, since a clearance or seniority gate says nothing about skills.
+ */
+export function weekSkills({ rows, firstSeen, since, root = ROOT, cv = '', profile = '', extra = [], limit = 18 }) {
+  const week = rows.filter(r => r.cb > 0 && (firstSeen.get(r.u)?.seen || '').slice(0, 10) >= since);
+  const own = [...cvSkillTerms(cv), ...extra.map(String)].map(t => [t, termPattern(t)]);
+  const key = t => canonicalize(t).toLowerCase();
+  const known = new Set([...extractSkills(knownSkillsText(cv, profile))].map(key));
+  for (const t of cvSkillTerms(cv)) known.add(key(t));
+  const counts = new Map();
+  let read = 0;
+  for (const r of week) {
+    const p = join(root, 'data/jd-cache', createHash('sha1').update(r.u).digest('hex') + '.txt');
+    if (!existsSync(p)) continue;
+    const text = readFileSync(p, 'utf-8');
+    read++;
+    const named = new Map([...extractSkills(text)].map(s => [key(s), s]));
+    for (const [t, re] of own) if (!named.has(key(t)) && re.test(text)) named.set(key(t), t);
+    for (const [k, name] of named) {
+      const c = counts.get(k) || counts.set(k, { name, n: 0, have: known.has(k) }).get(k);
+      c.n++;
+    }
+  }
+  const top = [...counts.values()].filter(c => c.n >= 2)
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, limit);
+  return { found: week.length, read, top };
+}
+
+function skillsSection({ found, read, top }, weekStart, h) {
+  const chip = c => `<span style="display:inline-block;margin:0 6px 6px 0;padding:3px 9px;border-radius:11px;font-size:13px;${
+    c.have ? 'background:#e3f1ef;color:#0f6f6b' : 'background:#fbefd9;color:#8a5a14'}">${esc(c.name)} <b>${c.n}</b></span>`;
+  const gaps = top.filter(c => !c.have).slice(0, 3);
+  return [
+    h(`Skills in this week's postings`),
+    `<p style="margin:0 0 8px;font-size:13px;color:#74898f">From ${read} description${read === 1 ? '' : 's'} read of ${found} posting${found === 1 ? '' : 's'} found since ${esc(weekStart)}. The number is how many named the skill. <span style="color:#0f6f6b">Teal</span>: on your CV · <span style="color:#8a5a14">amber</span>: not on it.</p>`,
+    `<p style="margin:0;line-height:1.5">${top.map(chip).join('')}</p>`,
+    gaps.length
+      ? `<p style="margin:6px 0 0;font-size:13.5px">Most asked for and not on your CV: ${gaps.map(c => `<b>${esc(c.name)}</b> (${c.n})`).join(', ')}.</p>`
+      : `<p style="margin:6px 0 0;font-size:13.5px">Every skill above is already on your CV.</p>`,
+  ].join('\n');
+}
+
+export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null }) {
   const wrap = s => `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;background:#ffffff;padding:4px">${s}</div>`;
   const h = t => `<h2 style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#4a6068;margin:22px 0 8px">${t}</h2>`;
   const app = cfg.dashboard_url ? path => cfg.dashboard_url.replace(/\/+$/, '') + path : null;
@@ -251,6 +347,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     out.push(h(`Best of this week (since ${esc(weekStart)}) — ${week.length}`));
     out.push(rowsTable(week, cfg.max_rows));
   }
+  if (skills?.top.length) out.push(skillsSection(skills, weekStart, h));
   if (due.length) {
     const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
     out.push(h(`Follow-ups due — ${due.length}`));
@@ -352,7 +449,17 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   // The weekly table never un-quiets a run: it repeats what earlier runs already sent.
   const weekStart = weekStartOf(now);
   const week = weekTop(m.rows, m.firstSeen || new Map(), weekStart, config.min_match);
-  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart });
+  // Like the digest, optional: unreadable files must not cost the alert.
+  let skills = null;
+  try {
+    skills = weekSkills({
+      rows: m.rows, firstSeen: m.firstSeen || new Map(), since: weekStart, root,
+      cv: existsSync(join(root, 'cv.md')) ? readFileSync(join(root, 'cv.md'), 'utf-8') : '',
+      profile: existsSync(getProfilePath(root)) ? readFileSync(getProfilePath(root), 'utf-8') : '',
+      extra: Array.isArray(config.skill_terms) ? config.skill_terms : [],
+    });
+  } catch (e) { console.error(`skills digest FAILED - ${e.message}`); }
+  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills });
   return {
     quiet,
     subject,
