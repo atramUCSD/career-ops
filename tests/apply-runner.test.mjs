@@ -10,7 +10,21 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { toolRequired } from "./required-tools.mjs";
-import { approvalHash, guardContext, interlockState, isConfirmed, retryComboboxes, soleSubmitControl } from "../apply-runner/run.mjs";
+import {
+  answersSnapshot,
+  approvalHash,
+  gateAnswers,
+  guardContext,
+  interlockState,
+  isConfirmed,
+  missingRequired,
+  packetAnswers,
+  restoreEssays,
+  retryComboboxes,
+  S3_UPLOAD,
+  soleSubmitControl,
+  submitRefusal,
+} from "../apply-runner/run.mjs";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
 const { chromium } = createRequire(join(WEB, "package.json"))("playwright-core");
@@ -136,4 +150,75 @@ test("a failed combobox gets a second pass that waits for a remote autocomplete"
   assert.equal(await page.textContent(".select__single-value"), city);
   assert.equal(await page.evaluate(() => window.lastQuery), "San Diego");
   await context.close();
+});
+
+test("submitRefusal lets through only the approved, unchanged packet of an approved Evaluated row", () => {
+  const answerBytes = Buffer.from('{"co0":"Alan"}');
+  const cvBytes = Buffer.from("%PDF-1.7");
+  const hash = approvalHash(answerBytes, "[]", cvBytes);
+  const packet = { status: "ready", hash, fingerprint: "[]" };
+  const app = { status: "Evaluated", notes: "prepared: awaiting review; prepared: approved 2026-12-05" };
+  const ok = { packet, app, hash, answerBytes, cvBytes };
+  assert.equal(submitRefusal(ok), null);
+  assert.equal(submitRefusal({ ...ok, hash: "f".repeat(64) }), "not-the-approved-packet");
+  assert.equal(submitRefusal({ ...ok, packet: { ...packet, status: "parked" } }), "not-the-approved-packet");
+  assert.equal(submitRefusal({ ...ok, app: { ...app, notes: "prepared: awaiting review" } }), "not-approved-on-review");
+  assert.equal(submitRefusal({ ...ok, app: { ...app, status: "Applied" } }), "tracker-status-Applied");
+  assert.equal(submitRefusal({ ...ok, cvBytes: Buffer.from("%PDF-1.6") }), "changed-since-approval");
+  assert.equal(submitRefusal({ ...ok, answerBytes: Buffer.from('{"co0":"Al"}') }), "changed-since-approval");
+});
+
+test("packet answers record where each value came from; the resume never counts as missing", () => {
+  const fields = [
+    { id: "co0", label: "First Name", type: "text", required: true },
+    { id: "co1", label: "Why Acme?", type: "textarea", required: true },
+    { id: "co2", label: "Will you now or in the future require sponsorship?", type: "select", required: true, options: ["Yes", "No"] },
+    { id: "co3", label: "Resume/CV", type: "file", required: true },
+    { id: "co4", label: "LinkedIn Profile", type: "text", required: true },
+  ];
+  const answers = { co0: "Alan", co1: "Because.", co2: "No", co4: "" };
+  const rows = packetAnswers(fields, answers, { co1: { value: "Because.", needs_confirmation: true } });
+  assert.deepEqual(rows.map((r) => [r.id, r.source, r.check]), [["co0", "drafted", false], ["co1", "drafted", true], ["co2", "profile", false], ["co3", "blank", false], ["co4", "blank", false]]);
+  assert.deepEqual(missingRequired(rows), ["LinkedIn Profile"]);
+});
+
+test("answersSnapshot groups what was sent the way application-answers.mjs reads it", () => {
+  const fields = [
+    { id: "co0", label: "Why Acme?", type: "textarea" },
+    { id: "co1", label: "Sponsorship", type: "select", options: ["Yes", "No"] },
+    { id: "co2", label: "Email", type: "email" },
+    { id: "co3", label: "Resume", type: "file" },
+    { id: "co4", label: "Blank", type: "text" },
+  ];
+  const snap = answersSnapshot(fields, { co0: "Because.", co1: "No", co2: "a@b.c", co4: "" }, "cv.pdf", "2026-12-05");
+  assert.deepEqual(snap, {
+    date: "2026-12-05",
+    state: "submitted",
+    freeText: [{ question: "Why Acme?", answer: "Because." }],
+    selections: [{ question: "Sponsorship", selection: "No" }],
+    fieldValues: [{ question: "Email", answer: "a@b.c" }],
+    files: [{ field: "Resume", path: "cv.pdf" }],
+  });
+});
+
+test("the submit run's upload allowance covers Greenhouse's resume bucket and nothing else", () => {
+  assert.equal(S3_UPLOAD.test("https://grnhse-prod-jben-us-west-2.s3.us-west-2.amazonaws.com/"), true);
+  assert.equal(S3_UPLOAD.test("https://c.spl.greenhouse.io/com.snowplowanalytics"), false);
+  assert.equal(S3_UPLOAD.test("https://evil.example/grnhse-x.s3.amazonaws.com/"), false);
+});
+
+test("a drafted essay survives the gate; EEO and sponsorship stay profile-or-blank", () => {
+  const fields = [
+    { id: "co0", label: "Why Acme?", type: "textarea" },
+    { id: "co1", label: "Gender", type: "select", options: ["Male", "Female", "Decline"] },
+    { id: "co2", label: "Will you require visa sponsorship?", type: "select", options: ["Yes", "No"] },
+  ];
+  const raw = { co0: { value: "Because of X.", needs_confirmation: false }, co1: { value: "Male" }, co2: { value: "Yes" } };
+  // blankUnknownDraft's output for an empty profile: every classified answer blanked.
+  const blanked = { co0: { value: "", needs_confirmation: true }, co1: { value: "", needs_confirmation: true }, co2: { value: "", needs_confirmation: true } };
+  const restored = restoreEssays(fields, raw, blanked);
+  assert.deepEqual(restored.co0, { value: "Because of X.", needs_confirmation: false, drafted: true });
+  assert.equal(restored.co1.value, "");
+  const gated = gateAnswers(fields, { co0: "Because of X.", co1: "Male", co2: "Yes" }, {});
+  assert.deepEqual(gated, { co0: "Because of X.", co1: "", co2: "" });
 });

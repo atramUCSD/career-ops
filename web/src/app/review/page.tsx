@@ -3,10 +3,11 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
-import { findReportFile, readApplications, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { coreModule, findReportFile, readApplications, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { readReviewPacket } from "@/lib/apply/review-packet.mjs";
 import { panelRunsByReport, type PanelRun } from "@/lib/core/hiring-panel";
 import { matchClaims, reviewDelta } from "@/lib/review-diff.mjs";
-import { ReviewQueue, type ReviewItem } from "./review-queue";
+import { ReviewQueue, type ReviewItem, type ReviewPacket } from "./review-queue";
 
 export const dynamic = "force-dynamic"; // always read fresh local files
 
@@ -44,6 +45,23 @@ async function uncertainClaims(): Promise<Claim[]> {
   }
 }
 
+type ArtifactsModule = {
+  applicationArtifactPaths: (a: { reportNum: string; company: string; role: string; root: string }) => { root: string };
+};
+
+/** The apply-runner packet for this row (one-tap submit), where run.mjs writes it. */
+async function readPacket(report: string | null, company: string, role: string): Promise<ReviewPacket | null> {
+  if (!report) return null;
+  try {
+    const { applicationArtifactPaths } = await coreModule<ArtifactsModule>("application-artifacts");
+    const output = path.join(userRoot(), "output");
+    const dir = path.join(applicationArtifactPaths({ reportNum: report, company, role, root: output }).root, "apply");
+    return readReviewPacket(dir, output) as ReviewPacket | null;
+  } catch {
+    return null;
+  }
+}
+
 function readOr(p: string | null, fallback = ""): string {
   try {
     return p ? fs.readFileSync(p, "utf8") : fallback;
@@ -64,7 +82,7 @@ export default async function ReviewPage() {
     : [[], new Map()];
   const cvMd = readOr(path.join(root, "cv.md"));
 
-  const items: ReviewItem[] = prepared.map((a) => {
+  const items: ReviewItem[] = await Promise.all(prepared.map(async (a) => {
     const reportFile = findReportFile(a.n);
     // Report FILE number (kept zero-padded, it can differ from the app number)
     // names both the scratch HTML and the approve target. A backfilled row's
@@ -87,6 +105,7 @@ export default async function ReviewPage() {
       : [];
     // Panel runs record the report number unpadded; the review key is padded.
     const panel = report ? (panels.get(parseInt(report, 10)) ?? null) : null;
+    const packet = await readPacket(report, a.company, a.role);
     return {
       n: a.n,
       company: a.company,
@@ -96,9 +115,10 @@ export default async function ReviewPage() {
       htmlMissing: !html,
       bullets,
       panel,
+      packet,
       flagged: jdUnread || bullets.some((b) => b.claims.length > 0) || (panel?.questions ?? 0) > 0,
     };
-  });
+  }));
 
   // Uncertainty first — flagged rows are the ones worth the human's attention.
   items.sort((x, y) => Number(y.flagged) - Number(x.flagged) || parseInt(y.n, 10) - parseInt(x.n, 10));
@@ -108,7 +128,7 @@ export default async function ReviewPage() {
       <header className="mb-6">
         <h1 className="font-display text-2xl tracking-tight text-landing">Review</h1>
         <p className="mt-1 text-sm text-muted">
-          Prepared applications awaiting your sign-off. Approving marks one ready — submitting stays yours, by hand.
+          Prepared applications awaiting your sign-off. A filled Greenhouse form can be approved and submitted from here; anything else you submit by hand.
         </p>
       </header>
       <ReviewQueue items={items} />
