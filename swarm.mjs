@@ -27,7 +27,7 @@
  * Nothing here submits an application, ever. The pipeline stops at a package
  * staged for human review.
  *
- * Run: node swarm.mjs [--dry-run] [--scan [--since N]] [--stale N] [--liveness-skip hosts] [--max-evals N]
+ * Run: node swarm.mjs [--dry-run] [--scan [--since N]] [--stale N] [--max-age N] [--liveness-skip hosts] [--max-evals N]
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'fs';
@@ -240,6 +240,8 @@ async function main() {
   --since <days>     scan window; use a wide one the first time a new lane runs,
                      because max_posting_age_days also truncates pagination
   --stale <days>     retire pending entries older than this (prune-pipeline.mjs)
+  --max-age <days>   retire pending entries first seen longer ago than this;
+                     entries outside portals.yml's location_filter always go
   --liveness-skip <hosts>  leave these hosts out of the liveness check (comma list);
                      exits 3 if check-liveness dies before its Results line,
                      4 if it was killed for printing nothing for 20 min
@@ -252,6 +254,7 @@ async function main() {
   const dryRun = hasFlag(args, '--dry-run');
   const maxEvals = Number(flagValue(args, '--max-evals') || 10);
   const staleDays = flagValue(args, '--stale');
+  const maxAge = flagValue(args, '--max-age');
   const since = flagValue(args, '--since');
 
   // ── Stage 0: preflight ────────────────────────────────────────────────────
@@ -307,6 +310,8 @@ async function main() {
   runNode('prune-pipeline.mjs', [
     ...(dryRun ? ['--dry-run'] : []),
     ...(staleDays ? ['--stale', String(staleDays)] : []),
+    ...(maxAge ? ['--max-age', String(maxAge)] : []),
+    '--location', '--quiet',
   ], { dryRun: false, label: 'prune-pipeline' });
 
   // ── Stage 4a: lane classification ─────────────────────────────────────────

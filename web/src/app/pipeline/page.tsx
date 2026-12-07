@@ -7,22 +7,27 @@ import { reportNumberFromCell } from "@/lib/apply/cv-selection.mjs";
 import { pendingInbox } from "@/lib/inbox-pending.mjs";
 import { PipelineView } from "@/components/pipeline-view";
 import { pipelineTab } from "@/lib/pipeline-navigation.mjs";
-import { scorePosting } from "@/lib/core/inbox-rank.mjs";
+import { orderInbox, scorePosting } from "@/lib/core/inbox-rank.mjs";
 import { applyInboxFit, loadFitTargets } from "@/lib/inbox-fit-profile.mjs";
 import { localDay } from "@/lib/home/awaiting.mjs";
 
 export const dynamic = "force-dynamic"; // always read fresh local files
 
+// Above this many pending postings the inbox ships only the best fits: every
+// row is serialized into the page, and a phone pays for each one. ?all=1 sends all.
+const INBOX_SHIP_CAP = 300;
+
 // Tracker tabs show the inbox only as a count, so they get the count and not
 // the postings. The inbox is most of the page payload on a large pipeline.
-export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
-  const { tab } = await searchParams;
+export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; all?: string | string[] }> }) {
+  const { tab, all } = await searchParams;
   const onInbox = pipelineTab(tab) === "INBOX";
   const summary = pipelineSummary();
   const applications = await withAppliedDates(await withCloseDates(summary.applications));
   const { inbox } = summary;
   const pending = pendingInbox(inbox);
   const fitted = onInbox ? withInboxFit(pending) : null;
+  if (fitted && !all && fitted.jobs.length > INBOX_SHIP_CAP) fitted.jobs = orderInbox(fitted.jobs, "fit").slice(0, INBOX_SHIP_CAP);
   const trackerShape = readTrackerShape();
   // Tracker row numbers whose tailored CV is indexed (data/pdf-index.tsv) AND on
   // disk; the tracker's own PDF emoji can drift from what output/ really holds.

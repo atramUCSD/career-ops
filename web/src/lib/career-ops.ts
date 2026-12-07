@@ -337,11 +337,11 @@ async function loadCloseDateModule(): Promise<CloseDateModule | null> {
  *  file or module leaves the rows unchanged. Any other read error is thrown.
  *  Success is cached. A failed import is not. */
 export async function withCloseDates(applications: Application[]): Promise<Application[]> {
-  const text = read("data/scan-history.tsv");
-  if (!text) return applications;
   const mod = await loadCloseDateModule();
   if (!mod) return applications;
-  const index = mod.closeDatesByUrl(text);
+  // scan-history.tsv runs to tens of MB; parse it once per change, not per request.
+  const index = cachedFileValue(path.join(userRoot(), "data/scan-history.tsv"), "close-dates", (text) => mod.closeDatesByUrl(text));
+  if (!index) return applications;
   return applications.map((app) => {
     const href = postingHref(app.url);
     if (!href) return app;
@@ -411,6 +411,13 @@ async function loadPostingFactsModule(): Promise<PostingFactsModule | null> {
 
 export type AwaitingAge = ReturnType<typeof awaitingAge>;
 
+/** postingFactsIndex over scan-history.tsv and liveness-checks.tsv, reused until either changes. */
+function postingFacts(mod: PostingFactsModule): Map<string, unknown> {
+  const liveness = path.join(userRoot(), "data/liveness-checks.tsv");
+  const build = (scanHistory: string) => mod.postingFactsIndex(scanHistory, read("data/liveness-checks.tsv") ?? "");
+  return cachedFileValue(path.join(userRoot(), "data/scan-history.tsv"), "posting-facts", build, [liveness]) ?? build("");
+}
+
 /** Per tracker row: days since the scan first saw the posting, days since the
  *  board's posting date, and the last conclusive still-open check, keyed by row
  *  number. `fallbackUrl` supplies the posting URL when the tracker cell has none.
@@ -422,7 +429,7 @@ export async function readAwaitingAges(
   fallbackUrl: (app: Application) => string = () => "",
 ): Promise<Record<string, AwaitingAge>> {
   const mod = await loadPostingFactsModule();
-  const index = mod ? mod.postingFactsIndex(read("data/scan-history.tsv") ?? "", read("data/liveness-checks.tsv") ?? "") : null;
+  const index = mod ? postingFacts(mod) : null;
   const ages: Record<string, AwaitingAge> = {};
   for (const app of applications) {
     const href = postingHref(app.url) || fallbackUrl(app);
@@ -435,7 +442,7 @@ export async function readAwaitingAges(
 /** Same facts as readAwaitingAges, for raw inbox listings keyed by URL. */
 export async function readInboxAges(urls: string[], today: string): Promise<Record<string, AwaitingAge>> {
   const mod = await loadPostingFactsModule();
-  const index = mod ? mod.postingFactsIndex(read("data/scan-history.tsv") ?? "", read("data/liveness-checks.tsv") ?? "") : null;
+  const index = mod ? postingFacts(mod) : null;
   return agesByUrl(
     urls,
     (url) => (mod && index ? (mod.postingFactsForUrl(index, url) as Parameters<typeof awaitingAge>[0]) : null),

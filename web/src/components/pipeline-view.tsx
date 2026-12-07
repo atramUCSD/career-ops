@@ -1088,6 +1088,12 @@ export function PipelineView({
               {inboxFitError && (
                 <p role="alert" className="mt-2 whitespace-pre-wrap text-xs text-bad-text">{inboxFitError}</p>
               )}
+              {inbox.length < inboxCount && (
+                <p className="mt-2 text-xs text-muted">
+                  {t("Showing the {shown} best fits of {total}.", { shown: inbox.length, total: inboxCount })}{" "}
+                  <Link href="/pipeline?tab=INBOX&all=1" className="text-brand-text hover:underline focus-ring">{t("Show all")}</Link>
+                </p>
+              )}
               <InboxTriage inbox={inbox} ages={inboxAges} triage={triage} />
               {inbox.length === 0 && <InboxEmpty tracked={visibleApplications.length} />}
             </>

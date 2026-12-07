@@ -74,6 +74,10 @@ const profileNames = root => {
  * and mark a day of postings as seen, so they would never appear in a later
  * mail. Everything off that path logs a row and the chain carries on.
  */
+// The inbox is a short-lived feed: a posting not shortlisted or evaluated within
+// this many days of first being seen leaves Pending (prune-pipeline.mjs --max-age).
+const INBOX_MAX_AGE_DAYS = '14';
+
 export function alert({ exec, log, root = ROOT }) {
   // swarm.mjs owns preflight, scan, liveness and prune, and exits non-zero on
   // lane registration drift, which is the right place for the chain to stop.
@@ -83,7 +87,7 @@ export function alert({ exec, log, root = ROOT }) {
   // LinkedIn's guest endpoint is paced at 3.5 s a request, and ~3,300 pending
   // LinkedIn URLs held every run for over three hours, so they are left to the
   // weekly sweep.
-  const triage = exec(['swarm.mjs', '--scan', '--since', '45', '--stale', '45', '--liveness-skip', 'linkedin.com']);
+  const triage = exec(['swarm.mjs', '--scan', '--since', '45', '--stale', '45', '--max-age', INBOX_MAX_AGE_DAYS, '--liveness-skip', 'linkedin.com']);
   if (triage === 3 || triage === 4) log('liveness', `FAILED - ${triage === 4 ? STALLED : ''}continuing`);
   else if (triage) {
     log('triage', 'FAILED - snapshot and alert skipped');
@@ -114,6 +118,9 @@ export function alert({ exec, log, root = ROOT }) {
     if (exec(['profiles.mjs', 'run', name, 'scan.mjs', '--since', '45'])) {
       log(`profile ${name} scan`, 'FAILED - mail skipped');
       continue;
+    }
+    if (exec(['profiles.mjs', 'run', name, 'prune-pipeline.mjs', '--location', '--max-age', INBOX_MAX_AGE_DAYS, '--quiet'])) {
+      log(`profile ${name} prune`, 'FAILED - continuing');
     }
     if (exec(['profiles.mjs', 'run', name, 'enrich-jd.mjs', '--skip', 'linkedin.com'])) {
       log(`profile ${name} enrich`, 'FAILED - continuing');
@@ -170,7 +177,7 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
   const { finished, stalled } = await liveness(['--file', urls, '--throttle']);
   rmSync(urls, { force: true });
   if (!finished) log('sweep-liveness', `FAILED - ${stalled ? STALLED : ''}continuing`);
-  if (exec(['prune-pipeline.mjs', '--stale', '45'])) {
+  if (exec(['prune-pipeline.mjs', '--stale', '45', '--location', '--max-age', INBOX_MAX_AGE_DAYS, '--quiet'])) {
     log('sweep-prune', 'FAILED');
     return 1;
   }

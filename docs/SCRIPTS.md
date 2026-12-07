@@ -1194,9 +1194,11 @@ The log feeds two things:
 node prune-pipeline.mjs --dry-run          # preview; pipeline.md untouched
 node prune-pipeline.mjs                    # retire confirmed-expired pending entries
 node prune-pipeline.mjs --stale 90         # also retire entries posted more than 90 days ago
+node prune-pipeline.mjs --location         # also retire entries portals.yml's location_filter now rejects
+node prune-pipeline.mjs --max-age 14       # also retire entries first seen (scan-history.tsv) over 14 days ago
 ```
 
-Pruned entries move to "Processed" with the reason on the line, keeping the plain `- [x] {url}` form so `scan.mjs`'s dedup regex still sees the URL. `--stale` is opt-in: posting age is a judgement about response odds, not a fact about the posting, so the caller names the threshold. Entries with no `posted:` date are never pruned as stale.
+Pruned entries move to "Processed" with the reason on the line, keeping the plain `- [x] {url}` form so `scan.mjs`'s dedup regex still sees the URL. `--stale` is opt-in: posting age is a judgement about response odds, not a fact about the posting, so the caller names the threshold. Entries with no `posted:` date are never pruned as stale. `--stale`, `--location` and `--max-age` never move a URL on the inbox shortlist (`data/ui-state.json`); expired always applies. `--quiet` prints only the totals. The alert chain runs `--location --max-age 14` for the owner (through `swarm.mjs`) and for each profile with its own alerts, so the inbox is a two-week feed: shortlist or evaluate what you want to keep.
 
 ---
 

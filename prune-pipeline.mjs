@@ -23,19 +23,29 @@
  *   - STALE (--stale <days>, opt-in): entries whose `posted:` date is older than
  *     N days. This is a judgement call about response odds, not a fact about the
  *     posting, so it never runs unless you ask for it and name the threshold.
+ *   - LOCATION (--location, opt-in): entries that fail portals.yml's
+ *     location_filter as it stands now. scan.mjs applies the filter only at
+ *     admission, so rows found before a narrowing would otherwise stay forever.
+ *   - AGED (--max-age <days>, opt-in): entries first seen (scan-history.tsv)
+ *     more than N days ago. The inbox is a short-lived feed: what the user wants
+ *     to keep goes on the shortlist or gets evaluated, the rest ages out.
+ *
+ * Stale, location and aged never touch a URL on the inbox shortlist
+ * (data/ui-state.json). Expired always applies: a dead posting is a fact.
  *
  * The moved line keeps its URL in the plain `- [x] {url}` form rather than the
  * struck-through `~~{url}~~` the mode docs once suggested, because scan.mjs's
  * dedup reads `- [\[ x]\] (https?://\S+)` — a strikethrough would hide the URL
  * from that regex and let the next scan re-add the posting as a fresh find.
  *
- * Run: node prune-pipeline.mjs [--dry-run] [--stale <days>]
+ * Run: node prune-pipeline.mjs [--dry-run] [--stale <days>] [--location] [--max-age <days>]
  *   CAREER_OPS_PIPELINE overrides the pipeline path (same env var scan.mjs uses).
  */
 
 import { existsSync, readFileSync } from 'fs';
 import { parseExpiredLog, EXPIRED_LOG_PATH } from './expired-log.mjs';
-import { normalizeUrlForDedup } from './scan.mjs';
+import { buildLocationFilter, normalizeUrlForDedup } from './scan.mjs';
+import { load as loadYaml } from 'js-yaml';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -60,10 +70,12 @@ function ageInDays(postedIso, today) {
  *
  * @param {string} text - current pipeline.md
  * @param {Map<string, any>} dead - rows from parseExpiredLog, keyed by URL
- * @param {{staleDays?: number|null, today: string}} opts
- * @returns {{text: string, moved: Array<{url: string, reason: string, kind: 'expired'|'stale'}>, pending: number}}
+ * @param {{staleDays?: number|null, today: string, keep?: Set<string>, policy?: (url: string, rest: string) => {kind: string, reason: string}|null}} opts
+ *   keep: normalized URLs that only `expired` may move (the shortlist).
+ *   policy: the location/aged check; returns why a row goes, or null.
+ * @returns {{text: string, moved: Array<{url: string, reason: string, kind: string}>, pending: number}}
  */
-export function planPrune(text, dead, { staleDays = null, today }) {
+export function planPrune(text, dead, { staleDays = null, today, keep = new Set(), policy = null }) {
   const deadByNormalized = new Map();
   for (const [url, row] of dead) deadByNormalized.set(normalizeUrlForDedup(url), row);
 
@@ -102,6 +114,7 @@ export function planPrune(text, dead, { staleDays = null, today }) {
       moved.push({ url, reason, kind: 'expired' });
       continue;
     }
+    if (keep.has(normalizeUrlForDedup(url))) { kept.push(line); continue; }
     if (staleDays) {
       const posted = (rest.match(/posted:\s*(\d{4}-\d{2}-\d{2})/) || [])[1];
       const age = ageInDays(posted, today);
@@ -111,6 +124,12 @@ export function planPrune(text, dead, { staleDays = null, today }) {
         moved.push({ url, reason, kind: 'stale' });
         continue;
       }
+    }
+    const drop = policy?.(url, rest);
+    if (drop) {
+      movedLines.push(`- [x] ${url}${rest} — ${drop.reason}`);
+      moved.push({ url, ...drop });
+      continue;
     }
     kept.push(line);
   }
@@ -132,11 +151,62 @@ export function planPrune(text, dead, { staleDays = null, today }) {
   return { text: [...head, ...body].join('\n'), moved, pending: pending - moved.length };
 }
 
+/**
+ * The --location / --max-age check. `rest` is the row after the URL:
+ * ` | company | title | location | …`. The location filter is called the way
+ * scan.mjs calls it, so a row with no location falls back to the URL's hint.
+ */
+export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxAgeDays = null, today }) {
+  return (url, rest) => {
+    const cells = rest.split('|').map((c) => c.trim());
+    const [, , title = '', location = ''] = cells;
+    const loc = /^posted:/.test(location) ? '' : location;
+    if (locationFilter && !locationFilter(loc, url, title, {})) {
+      return { kind: 'location', reason: `outside location policy (${loc || 'no location'})` };
+    }
+    if (maxAgeDays) {
+      const found = firstSeen.get(normalizeUrlForDedup(url));
+      const age = ageInDays(found, today);
+      if (age !== null && age > maxAgeDays) {
+        return { kind: 'aged', reason: `aged out (found ${found}, ${age} days > ${maxAgeDays})` };
+      }
+    }
+    return null;
+  };
+}
+
+/** url -> first_seen from scan-history.tsv (the earliest row wins). */
+function readFirstSeen(path) {
+  const map = new Map();
+  if (!existsSync(path)) return map;
+  const lines = readFileSync(path, 'utf-8').split('\n');
+  const cols = lines[0].split('\t');
+  const u = cols.indexOf('url');
+  const f = cols.indexOf('first_seen');
+  for (const line of lines.slice(1)) {
+    const c = line.split('\t');
+    if (!c[u] || !c[f]) continue;
+    const key = normalizeUrlForDedup(c[u]);
+    const prev = map.get(key);
+    if (!prev || c[f] < prev) map.set(key, c[f]);
+  }
+  return map;
+}
+
+function readShortlist(path) {
+  try {
+    const list = JSON.parse(readFileSync(path, 'utf-8')).shortlist;
+    return new Set((Array.isArray(list) ? list : []).map((i) => i?.url).filter(Boolean).map(normalizeUrlForDedup));
+  } catch {
+    return new Set();
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('-h') || args.includes('--help')) {
-    console.log('Usage: node prune-pipeline.mjs [--dry-run] [--stale <days>]');
-    console.log('  Moves confirmed-expired (and optionally stale) pending entries to "Processed".');
+    console.log('Usage: node prune-pipeline.mjs [--dry-run] [--stale <days>] [--location] [--max-age <days>]');
+    console.log('  Moves confirmed-expired (and optionally stale, off-policy or aged) pending entries to "Processed".');
     process.exit(0);
   }
   const dryRun = args.includes('--dry-run');
@@ -145,6 +215,19 @@ async function main() {
   if (staleIdx >= 0 && (!Number.isFinite(staleDays) || staleDays <= 0)) {
     console.error(`--stale expects a positive number of days, got "${args[staleIdx + 1] ?? '(no value)'}"`);
     process.exit(1);
+  }
+
+  const ageIdx = args.indexOf('--max-age');
+  const maxAgeDays = ageIdx >= 0 ? Number(args[ageIdx + 1]) : null;
+  if (ageIdx >= 0 && (!Number.isFinite(maxAgeDays) || maxAgeDays <= 0)) {
+    console.error(`--max-age expects a positive number of days, got "${args[ageIdx + 1] ?? '(no value)'}"`);
+    process.exit(1);
+  }
+  let locationFilter = null;
+  if (args.includes('--location')) {
+    const filter = existsSync('portals.yml') ? loadYaml(readFileSync('portals.yml', 'utf-8'))?.location_filter : null;
+    // No filter configured means nothing is off-policy; buildLocationFilter would pass everything anyway.
+    if (filter) locationFilter = buildLocationFilter(filter);
   }
 
   if (!existsSync(PIPELINE_PATH)) {
@@ -156,7 +239,10 @@ async function main() {
 
   const run = () => {
     const text = readFileSync(PIPELINE_PATH, 'utf-8');
-    const plan = planPrune(text, dead, { staleDays, today });
+    const policy = locationFilter || maxAgeDays
+      ? buildPolicy({ locationFilter, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today })
+      : null;
+    const plan = planPrune(text, dead, { staleDays, today, keep: readShortlist('data/ui-state.json'), policy });
     if (!dryRun && plan.moved.length > 0) writeFileAtomic(PIPELINE_PATH, plan.text);
     return plan;
   };
@@ -164,10 +250,14 @@ async function main() {
 
   const expiredCount = plan.moved.filter((m) => m.kind === 'expired').length;
   const staleCount = plan.moved.filter((m) => m.kind === 'stale').length;
-  for (const m of plan.moved) console.log(`  ${m.kind === 'expired' ? '❌' : '🕸️'} ${m.url} — ${m.reason}`);
+  const locationCount = plan.moved.filter((m) => m.kind === 'location').length;
+  const agedCount = plan.moved.filter((m) => m.kind === 'aged').length;
+  if (!args.includes('--quiet')) {
+    for (const m of plan.moved) console.log(`  ${m.kind === 'expired' ? '❌' : '🕸️'} ${m.url} — ${m.reason}`);
+  }
   console.log(
     `\n${dryRun ? 'Would move' : 'Moved'} ${plan.moved.length} entr${plan.moved.length === 1 ? 'y' : 'ies'} ` +
-    `(${expiredCount} expired, ${staleCount} stale). Pending now: ${plan.pending}.`
+    `(${expiredCount} expired, ${staleCount} stale, ${locationCount} location, ${agedCount} aged). Pending now: ${plan.pending}.`
   );
   if (dryRun && plan.moved.length > 0) console.log('Dry run — pipeline.md unchanged. Re-run without --dry-run to apply.');
 }

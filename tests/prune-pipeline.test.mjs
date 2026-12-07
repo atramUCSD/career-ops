@@ -138,3 +138,28 @@ extraSection.moved.length === 1 && extraSection.pending === 1
 extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Processed')
   ? pass('the moved entry lands under Processed, not in place')
   : fail('moved entry was not placed under Processed');
+
+// ── location, aged, shortlist ────────────────────────────────────────────────
+
+{
+  const { buildPolicy } = await import('../prune-pipeline.mjs');
+  const { buildLocationFilter } = await import('../scan.mjs');
+  const locationFilter = buildLocationFilter({ allow: ['New York'], strict: true });
+  const firstSeen = new Map([[normalizeUrlForDedup(LIVE), '2026-08-01'], [normalizeUrlForDedup(DEAD), '2026-08-20']]);
+  const located = planPrune(pipeline(), new Map(), { today, policy: buildPolicy({ locationFilter, today }) });
+  located.moved.length === 1 && located.moved[0].url === DEAD && located.moved[0].kind === 'location'
+    && located.text.includes('outside location policy (Scottsdale)')
+    ? pass('--location moves a row the current location_filter rejects, reading the location cell')
+    : fail(`location prune wrong — ${JSON.stringify(located.moved)}`);
+
+  const aged = planPrune(pipeline(), new Map(), { today, policy: buildPolicy({ firstSeen, maxAgeDays: 14, today }) });
+  aged.moved.length === 1 && aged.moved[0].url === LIVE && aged.text.includes('aged out (found 2026-08-01, 20 days > 14)')
+    ? pass('--max-age moves a row first seen longer ago than the limit, and only that row')
+    : fail(`aged prune wrong — ${JSON.stringify(aged.moved)}`);
+
+  const keep = new Set([normalizeUrlForDedup(LIVE), normalizeUrlForDedup(DEAD)]);
+  const kept = planPrune(pipeline(), dead, { today, keep, staleDays: 60, policy: buildPolicy({ locationFilter, firstSeen, maxAgeDays: 1, today }) });
+  kept.moved.length === 1 && kept.moved[0].kind === 'expired'
+    ? pass('a shortlisted row survives stale, location and aged; expired still moves it')
+    : fail(`shortlist exemption wrong — ${JSON.stringify(kept.moved)}`);
+}

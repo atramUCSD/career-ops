@@ -43,11 +43,12 @@ test('alert: full chain, owner then layers then hub, calendar and the owner mail
   const { log, rows } = fakeLog();
   assert.equal(alert({ exec, log, root }), 0);
   assert.deepEqual(calls, [
-    'swarm.mjs --scan --since 45 --stale 45 --liveness-skip linkedin.com',
+    'swarm.mjs --scan --since 45 --stale 45 --max-age 14 --liveness-skip linkedin.com',
     'enrich-jd.mjs --skip linkedin.com',
     'build-artifact.mjs',
     `build-artifact.mjs --as-profile plain --out ${join('output', 'pipeline-plain.html')}`,
     'profiles.mjs run riley scan.mjs --since 45',
+    'profiles.mjs run riley prune-pipeline.mjs --location --max-age 14 --quiet',
     'profiles.mjs run riley enrich-jd.mjs --skip linkedin.com',
     `build-artifact.mjs --root ${layer()}`,
     `notify-email.mjs --root ${layer()}`,
@@ -62,7 +63,7 @@ test('alert: a failed scan stops everything, so no posting is marked seen unmail
   const { exec, calls } = fakeExec(['swarm.mjs']);
   const { log, rows } = fakeLog();
   assert.equal(alert({ exec, log, root: setup(t) }), 1);
-  assert.deepEqual(calls, ['swarm.mjs --scan --since 45 --stale 45 --liveness-skip linkedin.com']);
+  assert.deepEqual(calls, ['swarm.mjs --scan --since 45 --stale 45 --max-age 14 --liveness-skip linkedin.com']);
   assert.deepEqual(rows, ['triage: FAILED - snapshot and alert skipped']);
 });
 
@@ -142,7 +143,7 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const died = fakeExec();
   const ld = fakeLog();
   assert.equal(await sweep({ exec: died.exec, log: ld.log, root, liveness: async () => ({ status: 1, finished: false }) }), 0);
-  assert.equal(died.calls.at(-1), 'prune-pipeline.mjs --stale 45');
+  assert.equal(died.calls.at(-1), 'prune-pipeline.mjs --stale 45 --location --max-age 14 --quiet');
   assert.deepEqual(ld.rows, ['sweep-liveness: FAILED - continuing', 'sweep: ok']);
 
   const ls = fakeLog();
