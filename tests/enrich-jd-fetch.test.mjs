@@ -30,3 +30,17 @@ test('an embedded Greenhouse posting is read through the board API', async () =>
   assert.match(text, /EMBED_MARKER/);
   assert.ok(seen.some(u => u.startsWith('https://boards-api.greenhouse.io/')), 'the board API was asked');
 });
+
+test('a client-rendered page is read from its hydration data, not its nav chrome', async () => {
+  // The shape jobs.apple.com serves: chrome in the HTML, the posting in a JSON.parse("…") script.
+  const job = { postingTitle: 'Firmware Engineer', jobSummary: `HYDRATED_MARKER ${'Bring up new silicon in C. '.repeat(20)}`,
+    minimumQualifications: 'BS in CE', postingFooters: [{ localizations: { en_US: [{ content: '<p>Base pay $150,000</p>' }] } }] };
+  const data = JSON.stringify({ loaderData: { jobDetails: { jobsData: job } } });
+  const html = `<html><body><nav>${'Store Mac iPad iPhone '.repeat(40)} Please enable Javascript in your browser.</nav>`
+    + `<script>window.__staticRouterHydrationData = JSON.parse(${JSON.stringify(data)});</script></body></html>`;
+  const text = await mocked(async () => new Response(html, { headers: { 'content-type': 'text/html' } }),
+    () => fetchJd('https://careers.fixtureco.example/details/1/firmware-engineer'));
+  assert.match(text, /HYDRATED_MARKER/);
+  assert.match(text, /\$150,000/);
+  assert.doesNotMatch(text, /enable Javascript/);
+});

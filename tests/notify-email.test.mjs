@@ -319,8 +319,8 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
   mkdirSync(join(root, 'data/jd-cache'), { recursive: true });
   const jd = (u, text) => writeFileSync(join(root, 'data/jd-cache', createHash('sha1').update(u).digest('hex') + '.txt'), text);
   jd('https://x.test/a', 'We use Rust and C. Kubernetes a plus. Rust again.');
-  jd('https://x.test/b', 'Rust, Photoshop and Zephyr RTOS.');
-  jd('https://x.test/c', 'Kubernetes and Zephyr.');
+  jd('https://x.test/b', 'Please enable JavaScript in your browser. Rust, Photoshop and Zephyr RTOS.');
+  jd('https://x.test/c', 'Kubernetes and Zephyr. You need to enable javascript to run this app.');
   jd('https://x.test/old', 'Rust Rust Rust');
   jd('https://x.test/gated', 'Rust');
   const firstSeen = new Map([
@@ -329,14 +329,14 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
     ['https://x.test/gated', { seen: '2026-11-18' }], ['https://x.test/unread', { seen: '2026-11-18' }],
   ]);
   const rows = ['a', 'b', 'c', 'old', 'unread'].map(k => row({ u: `https://x.test/${k}` })).concat(row({ u: 'https://x.test/gated', cb: 0 }));
-  const s = weekSkills({ rows, firstSeen, since: '2026-11-16', root, cv: cv + '\n- k8s', extra: ['Zephyr'] });
+  const s = weekSkills({ rows, firstSeen, since: '2026-11-16', root, cv: cv + '\n- k8s', extra: ['Zephyr', 'JavaScript'] });
   const by = Object.fromEntries(s.top.map(x => [x.name, x]));
   s.found === 4 && s.read === 3
     && by.Rust?.n === 2 && by.Rust.have === false
     && by.Kubernetes?.n === 2 && by.Kubernetes.have === true
     && by.Zephyr?.n === 2 && by.Zephyr.have === false
-    && !by.C && !by.Photoshop
-    ? pass('skills count once per posting this week, gated and older rows out, k8s on the CV counts as Kubernetes, singletons dropped')
+    && !by.C && !by.Photoshop && !by.JavaScript
+    ? pass('skills count once per posting this week, gated and older rows out, k8s on the CV counts as Kubernetes, singletons and enable-JavaScript banners dropped')
     : fail(`weekSkills returned ${JSON.stringify(s)}`);
 
   const body = composeBody({ fresh: [], upgraded: [], cfg: { ...DEFAULTS }, model: { rows: [], expired: { count: 0 } }, date: '2026-11-19', weekStart: '2026-11-16', skills: s });

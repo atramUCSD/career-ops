@@ -338,6 +338,24 @@ async function get(url, headers) {
   }
 }
 
+/**
+ * The description a client-rendered page ships as hydration data, or ''.
+ * jobs.apple.com serves only nav chrome as HTML; the posting sits in
+ * `window.__staticRouterHydrationData = JSON.parse("…")` under
+ * loaderData.jobDetails.jobsData, which tag stripping throws away with the script.
+ */
+export function hydratedJobText(html) {
+  const m = String(html).match(/__staticRouterHydrationData\s*=\s*JSON\.parse\(("(?:[^"\\]|\\.)*")\)/);
+  if (!m) return '';
+  let job;
+  try { job = JSON.parse(JSON.parse(m[1]))?.loaderData?.jobDetails?.jobsData; } catch { return ''; }
+  if (!job) return '';
+  const parts = [job.postingTitle, job.jobSummary, job.description, job.responsibilities,
+    job.minimumQualifications, job.preferredQualifications,
+    ...(job.postingFooters || []).flatMap(f => (f.localizations?.en_US || []).map(l => l.content))];
+  return stripHtml(parts.filter(s => typeof s === 'string').join('\n\n'));
+}
+
 /** ATS API first (structured, cheap); otherwise the public page, tags stripped. */
 export async function fetchJd(url) {
   // The shared dispatch, not a private copy: it follows the Greenhouse embed
@@ -358,7 +376,9 @@ export async function fetchJd(url) {
   try {
     const res = await get(url, { accept: 'text/html' });
     if (!res.ok) return '';
-    const text = stripHtml(await res.text());
+    const html = await res.text();
+    const hydrated = hydratedJobText(html);
+    const text = hydrated.length >= 300 ? hydrated : stripHtml(html);
     return text.length >= 400 ? text : '';
   } catch {
     return '';
