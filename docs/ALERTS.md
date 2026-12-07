@@ -117,7 +117,7 @@ they cover different ground:
 | Task | When | Script | Covers |
 |---|---|---|---|
 | `career-ops-alert` | daily 07:00 and 19:00 | `career-ops.exe alert` | `swarm.mjs --scan` over the `portals.yml` company and board list, API-only liveness and description reads (both skip LinkedIn), prune, then the email |
-| `career-ops-sweep` | weekly, Sunday 03:00 | `career-ops.exe sweep` | `scan-ats-full.mjs` reverse-ATS sweep, `scan-hn.mjs`, **full** liveness over every pending URL, LinkedIn included, with the Playwright fallback, prune |
+| `career-ops-sweep` | weekly, Sunday 03:00 | `career-ops.exe sweep` | `scan-ats-full.mjs` reverse-ATS sweep, `scan-hn.mjs`, **full** liveness over every pending URL, LinkedIn included, with the Playwright fallback, prune, then `scan-ats-full.mjs` again for each profile with its own `config/alerts.yml` |
 
 The deep pass is separate for two reasons. It is slow — `scan-ats-full.mjs`
 sweeps entire public ATS directories instead of a company list, and a full
