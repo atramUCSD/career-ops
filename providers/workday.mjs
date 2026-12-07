@@ -11,7 +11,7 @@
 // "Posted 5 Days Ago", "Posted 30+ Days Ago"); postedAt is derived from it
 // and omitted for the unbounded "30+ Days Ago" form.
 
-import { BROWSER_LIKE_USER_AGENT, createKeyedLimiter, fetchJsonWithRetry, isRetryableError, sleep } from './_http.mjs';
+import { BROWSER_LIKE_USER_AGENT, createKeyedLimiter, fetchJsonWithRetry, isCloudflareChallenge, isRetryableError, sleep } from './_http.mjs';
 
 // Why one paginated pass (the unfaceted root crawl, or one facet-split slice)
 // stopped. COMPLETE covers both "ran out of pages" and "hit the offset
@@ -165,7 +165,7 @@ function wdFetchJson(ctx, url, opts, policy = RETRY_POLICY) {
   return workdayLimiter.run(key, async () => {
     if (breaker.open) throw breakerError();
     if (state.skipped) {
-      const err = new Error(`tenant skipped for this run: retry budget of ${state.maxMs} ms spent`);
+      const err = new Error(`tenant skipped for this run: ${state.challenged ? 'Cloudflare challenge' : `retry budget of ${state.maxMs} ms spent`}`);
       err.status = 429;
       err.attempts = 0;
       err.retryBudgetExhausted = true;
@@ -182,6 +182,15 @@ function wdFetchJson(ctx, url, opts, policy = RETRY_POLICY) {
       return out;
     } catch (err) {
       if (err?.status === 429 && !err.workdayBreakerOpen) noteRateLimited(key, err);
+      // A challenge is a verdict on this client, not a burst to wait out, and it
+      // is not retried (isRetryableError). Without this, every later page and
+      // every other entry on the tenant still sent one request into the same
+      // wall each run (Northrop and Leidos, 2026-12-05 on).
+      if (isCloudflareChallenge(err) && !state.skipped) {
+        state.skipped = true;
+        state.challenged = true;
+        console.error(`⚠️  workday: ${key} skipped for the rest of this run: Cloudflare challenge (cf-mitigated: ${err.cfMitigated})`);
+      }
       if (err?.retryBudgetExhausted && !state.skipped) {
         state.skipped = true;
         console.error(`⚠️  workday: ${key} skipped for the rest of this run: ${Math.round(state.spentMs / 1000)}s spent retrying HTTP 429/5xx (budget ${Math.round(state.maxMs / 1000)}s)`);
