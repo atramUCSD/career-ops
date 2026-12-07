@@ -166,6 +166,9 @@ test("submitRefusal lets through only the approved, unchanged packet of an appro
   assert.equal(submitRefusal({ ...ok, app: { ...app, status: "Applied" } }), "tracker-status-Applied");
   assert.equal(submitRefusal({ ...ok, cvBytes: Buffer.from("%PDF-1.6") }), "changed-since-approval");
   assert.equal(submitRefusal({ ...ok, answerBytes: Buffer.from('{"co0":"Al"}') }), "changed-since-approval");
+  // A click that was never recorded outranks everything else: the row still
+  // looks Evaluated and approved, which is exactly what would send it twice.
+  assert.equal(submitRefusal({ ...ok, started: true }), "submit-interrupted");
 });
 
 test("packet answers record where each value came from; the resume never counts as missing", () => {

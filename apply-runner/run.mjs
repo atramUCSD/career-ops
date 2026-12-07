@@ -25,7 +25,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -488,7 +488,11 @@ async function prep(engine, n, url, dir, app) {
  * carry the approve stamp and still be Evaluated, and the answers and CV must
  * hash to the approval against the form as it was approved.
  */
-export function submitRefusal({ packet, app, hash, answerBytes, cvBytes }) {
+export function submitRefusal({ packet, app, hash, answerBytes, cvBytes, started = false }) {
+  // A click that ran and was never recorded (the process died in the wait for a
+  // confirmation) leaves the row Evaluated and approved: only this marker stops
+  // the next drain sending the application twice.
+  if (started) return "submit-interrupted";
   if (packet?.status !== "ready" || packet.hash !== hash) return "not-the-approved-packet";
   if (!/prepared:\s*approved/i.test(app?.notes ?? "")) return "not-approved-on-review";
   const status = String(app?.status ?? "").trim();
@@ -518,7 +522,8 @@ async function submit(engine, n, url, dir, hash, app) {
   const answers = JSON.parse(answerBytes);
   const cvPath = await engine.resolveSessionCv({ application: n });
   if (!cvPath) return park("no-tailored-cv");
-  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath) });
+  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath), started: existsSync(join(dir, "submit-started.json")) });
+  if (refusal === "submit-interrupted") console.log(`a submit for report ${n} was clicked and never recorded: check the employer for a confirmation, then delete ${join(dir, "submit-started.json")} to retry`);
   if (refusal) return park(refusal);
 
   FILL_ALLOW.push(S3_UPLOAD);
@@ -541,6 +546,7 @@ async function submit(engine, n, url, dir, hash, app) {
     // upload shows as no confirmation below, never as a second submit.
     await o.s.page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
     const control = await soleSubmitControl(o.s.frame);
+    writeJson(dir, "submit-started.json", { report: Number(n), hash, at: new Date().toISOString() });
     o.lock.armed = true;
     await o.s.frame.click(`[data-co-ref="${control.ref}"]`, { timeout: 10_000 });
     let confirmed = false;

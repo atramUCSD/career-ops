@@ -37,7 +37,9 @@ function summary(rows) {
 if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
   const file = args.find((a) => !a.startsWith('--'));
-  if (!file) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('usage: node posting-class.mjs <postings.json> [--summary]');
+  } else if (!file) {
     console.error('usage: node posting-class.mjs <postings.json> [--summary]');
     process.exitCode = 2;
   } else {
