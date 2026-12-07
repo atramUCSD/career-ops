@@ -45,7 +45,7 @@ check('a partial read resets the failure streak: the board answered, so it is no
   assert.deepEqual(r.healthyButQuiet.map(x => x.company).sort(), ['Quiet', 'Rot']);
 });
 check('a board scan.mjs logged rate_limited counts and gets the rate-limit advice', () => {
-  // verify-portals.mjs writes `rate_limit`; scan.mjs writes `rate_limited`.
+  // Both scripts write `rate_limit`; scan.mjs rows before 2026-12-05 say `rate_limited`.
   for (const kind of ['rate_limit', 'rate_limited']) {
     // After Quiet's 10:00 reachable row, so the streak starts fresh.
     const rows = ['11:00', '11:10', '11:20'].map(t => `2026-09-22T${t}:00.000Z\tQuiet\t${kind}`).join('\n');

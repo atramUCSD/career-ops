@@ -429,7 +429,7 @@ export function computePortalRecommendations(portalsContent, scanContent, health
   const healthRows = [];
   for (const line of String(healthContent ?? '').split('\n')) {
     const [date, company, status] = line.trimEnd().split('\t');
-    // rate_limited: rows written before verify-portals adopted upstream's rate_limit spelling.
+    // rate_limited: rows scan.mjs wrote before 2026-12-05, when it took up rate_limit.
     if (!validDate(date) || !company || !['reachable', 'empty', 'slug_gone', 'network', 'auth', 'server', 'unknown', 'rate_limit', 'rate_limited', 'unverified_zero', 'partial'].includes(status)) continue;
     healthRows.push({ date, company, status });
   }
@@ -460,7 +460,7 @@ export function computePortalRecommendations(portalsContent, scanContent, health
     if (produced.has(key) && h.streak >= threshold) {
       // A 429 does not mean the slug changed. Slug guidance stays for the
       // other failures, where the board itself may have moved.
-      // verify-portals.mjs writes `rate_limit`, scan.mjs writes `rate_limited`.
+      // Both write `rate_limit` now; `rate_limited` is older scan.mjs rows.
       const recommendation = h.status === 'rate_limit' || h.status === 'rate_limited'
         ? 'Retry later or reduce request frequency before considering removal; a rate limit does not prove the slug is wrong.'
         : 'Verify reachability and find the current ATS slug before considering removal; failures do not prove closure.';
