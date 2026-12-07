@@ -150,7 +150,8 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const { log, rows } = fakeLog();
   assert.equal(await sweep({ exec, log, root, liveness }), 0);
   assert.equal(calls[0], 'scan-ats-full.mjs --since 10');
-  assert.deepEqual(calls.slice(1).map(c => c.split(' ')[0]), ['scan-hn.mjs', 'check-liveness.mjs', 'prune-pipeline.mjs']);
+  assert.deepEqual(calls.slice(1).map(c => c.split(' ')[0]), ['scan-hn.mjs', 'check-liveness.mjs', 'prune-pipeline.mjs', 'profiles.mjs']);
+  assert.equal(calls.at(-1), 'profiles.mjs run riley scan-ats-full.mjs --since 10');
   assert.equal(listed.trim().split('\n').length, 10);
   assert.match(listed, /^https:\/\/boards\.greenhouse\.io\/acmedata\/jobs\/1$/m);
   assert.deepEqual(rows, ['sweep: ok']);
@@ -158,7 +159,7 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const died = fakeExec();
   const ld = fakeLog();
   assert.equal(await sweep({ exec: died.exec, log: ld.log, root, liveness: async () => ({ status: 1, finished: false }) }), 0);
-  assert.equal(died.calls.at(-1), 'prune-pipeline.mjs --stale 45 --location --max-age 14 --quiet');
+  assert.equal(died.calls.at(-2), 'prune-pipeline.mjs --stale 45 --location --max-age 14 --quiet');
   assert.deepEqual(ld.rows, ['sweep-liveness: FAILED - continuing', 'sweep: ok']);
 
   const ls = fakeLog();
@@ -172,6 +173,18 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   assert.equal(await sweep({ exec: again.exec, log: l2.log, root }), 1);
   assert.deepEqual(again.calls, ['scan-ats-full.mjs --since 10 --resume', 'scan-hn.mjs']);
   assert.deepEqual(l2.rows, ['sweep-hn: FAILED - liveness and prune skipped']);
+});
+
+test('sweep: a profile with its own alerts gets its own sweep after the owner, resumed if interrupted, never fatal', async t => {
+  const root = setup(t);
+  mkdirSync(join(root, 'profiles', 'riley', 'data', 'cache'), { recursive: true });
+  writeFileSync(join(root, 'profiles', 'riley', 'data', 'cache', 'ats-full-checkpoint.json'), '{}');
+  const { exec, calls } = fakeExec(['profiles.mjs run riley scan-ats-full.mjs']);
+  const { log, rows } = fakeLog();
+  assert.equal(await sweep({ exec, log, root, liveness: async () => ({ status: 0, finished: true }) }), 0);
+  assert.equal(calls.at(-1), 'profiles.mjs run riley scan-ats-full.mjs --since 10 --resume');
+  assert.ok(!calls.some(c => c.includes('run plain')));
+  assert.deepEqual(rows, ['profile riley sweep-ats: FAILED - continuing', 'sweep: ok']);
 });
 
 test('sync: needs .env, which node reads itself; only failures are logged', t => {

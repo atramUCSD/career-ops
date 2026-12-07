@@ -202,6 +202,17 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
     log('sweep-prune', 'FAILED');
     return 1;
   }
+  // A profile with its own alerts is a separate user with its own title
+  // filter, so the owner's sweep finds nothing for it. After the owner's
+  // chain, and never fatal to it. The profile's next alert prunes and mails.
+  for (const name of profileNames(root)) {
+    const dir = join(root, 'profiles', name);
+    if (!existsSync(join(dir, 'config', 'alerts.yml'))) continue;
+    const resumeProfile = existsSync(join(dir, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume'] : [];
+    if (exec(['profiles.mjs', 'run', name, 'scan-ats-full.mjs', '--since', '10', ...resumeProfile])) {
+      log(`profile ${name} sweep-ats`, 'FAILED - continuing');
+    }
+  }
   log('sweep', 'ok');
   return 0;
 }
