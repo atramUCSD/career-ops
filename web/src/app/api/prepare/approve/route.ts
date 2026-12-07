@@ -6,13 +6,19 @@
 // is passed back to set-status, making the status write a guaranteed no-op
 // (statusChanged false) — a row the user already advanced to Applied is not
 // downgraded — while --note appends the approved marker idempotently under the
-// shared tracker lock. There is no batch approve, and nothing here (or
-// anywhere) submits an application; submission stays manual.
-import { execFile } from "node:child_process";
+// shared tracker lock. There is no batch approve.
+//
+// Fork-only one-tap submit (CLAUDE.local.md): with `submit: true` and the
+// packet's approval hash, the route also records {report, hash} in
+// data/apply-approvals.jsonl and starts `runner.mjs apply` detached. Nothing
+// here clicks or submits: apply-runner/run.mjs does, and only when a fresh fill
+// reproduces that hash.
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
-import { readApplications, rootScript, spawnEnv } from "@/lib/career-ops";
+import { coreModule, readApplications, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
+import { APPROVAL_HASH, appendApproval, currentApprovalHash } from "@/lib/apply/review-packet.mjs";
 import { canonicalizeStatus } from "@/lib/core/states";
 import { clientErrorMessage, parseCliJson, trackerRowArg } from "@/lib/status-cli.mjs";
 import { boundedLockWaitEnv, CORE_SCRIPT_TIMEOUT_MS } from "@/lib/prepare-fanout.mjs";
@@ -53,8 +59,29 @@ async function runSetStatus(args: string[]): Promise<CliResult> {
   });
 }
 
+type ArtifactsModule = {
+  applicationArtifactPaths: (a: { reportNum: string; company: string; role: string; root: string }) => { root: string };
+};
+
+/** Start `runner.mjs apply` (through career-ops.exe when built, so it logs like
+ *  the scheduled chains) and return at once; the submit takes minutes. */
+async function startApplyRunner(): Promise<boolean> {
+  const codeRoot = resolveCodeRoot(process.cwd(), process.env);
+  const exe = path.join(codeRoot, "career-ops.exe");
+  const env = await spawnEnv();
+  const [cmd, args] = fs.existsSync(exe) ? [exe, ["apply"]] : [process.execPath, [rootScript("runner"), "apply"]];
+  try {
+    const child = spawn(cmd, args, { cwd: codeRoot, env, detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", (e) => console.error(`/api/prepare/approve: runner apply failed to start: ${e.message}`));
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ report?: unknown }>(req);
+  const body = await readJsonObject<{ report?: unknown; submit?: unknown; hash?: unknown }>(req);
   if (!body) return Response.json({ error: "bad json" }, { status: 400 });
   // Same digits-only gate as /api/status's row selector: answer a bad request
   // before paying for a process spawn and a tracker lock.
@@ -88,6 +115,18 @@ export async function POST(req: Request) {
     // A hand-edited Status cell set-status would reject as invalid-state; a
     // 409 tells the caller the ROW needs fixing, not the request.
     return Response.json({ error: `Row's current status "${row.status}" is not canonical — fix the tracker row first` }, { status: 409 });
+  }
+
+  const submit = body.submit === true;
+  const hash = typeof body.hash === "string" ? body.hash : "";
+  if (submit) {
+    if (!APPROVAL_HASH.test(hash)) return Response.json({ error: "submit needs the packet's approval hash" }, { status: 400 });
+    if (canon !== "Evaluated") return Response.json({ error: `Only an Evaluated row can be submitted; this one is ${canon}` }, { status: 409 });
+    const { applicationArtifactPaths } = await coreModule<ArtifactsModule>("application-artifacts");
+    const dir = path.join(applicationArtifactPaths({ reportNum: report, company: row.company, role: row.role, root: path.join(userRoot(), "output") }).root, "apply");
+    if (currentApprovalHash(dir) !== hash) {
+      return Response.json({ error: "This packet changed since the page loaded. Reload and review it again." }, { status: 409 });
+    }
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -133,10 +172,17 @@ export async function POST(req: Request) {
     return Response.json({ error: "approval returned no result" }, { status: 500 });
   }
 
+  let submitting = false;
+  if (submit) {
+    appendApproval(userRoot(), { report: num, hash });
+    submitting = await startApplyRunner();
+  }
+
   return Response.json({
     ok: true,
     status: canon,
     changed: parsed.changed === true,
     statusLogged: parsed.statusLogged === true,
+    submitting,
   });
 }

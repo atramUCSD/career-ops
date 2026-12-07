@@ -12,6 +12,9 @@ import { alert, sweep, sync, tsvLog, installScript, renderStatus, statusData, ho
 
 const fixture = fileURLToPath(new URL('./fixtures/personas/general', import.meta.url));
 
+// apply-prep runs after the owner mail, never before it.
+const TAIL = `${join('apply-runner', 'chain.mjs')} daily`;
+
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'runner-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -37,7 +40,7 @@ function fakeLog() {
 
 const layer = p => join('profiles', 'riley', p ?? '').replace(/[\\/]$/, '');
 
-test('alert: full chain, owner then layers then hub, calendar and the owner mail last', t => {
+test('alert: full chain, owner then layers then hub, calendar, the owner mail, then apply-prep', t => {
   const root = setup(t);
   const { exec, calls } = fakeExec();
   const { log, rows } = fakeLog();
@@ -55,8 +58,20 @@ test('alert: full chain, owner then layers then hub, calendar and the owner mail
     'build-hub.mjs',
     'calendar-alert.mjs',
     'notify-email.mjs',
+    TAIL,
   ]);
   assert.deepEqual(rows, ['profile riley: ok', 'run: ok']);
+});
+
+test('alert: a failed apply-prep is logged and the run still succeeds; a failed owner mail never reaches it', t => {
+  const a = fakeExec([TAIL]);
+  const la = fakeLog();
+  assert.equal(alert({ exec: a.exec, log: la.log, root: setup(t) }), 0);
+  assert.deepEqual(la.rows.slice(-2), ['run: ok', 'apply-prep: FAILED - continuing']);
+
+  const b = fakeExec(['notify-email.mjs']);
+  assert.equal(alert({ exec: b.exec, log: fakeLog().log, root: setup(t) }), 1);
+  assert.ok(!b.calls.includes(TAIL));
 });
 
 test('alert: a failed scan stops everything, so no posting is marked seen unmailed', t => {
@@ -72,7 +87,7 @@ test('alert: a liveness check that died is logged and the mail still goes', t =>
   const exec = argv => (calls.push(argv[0]), argv[0] === 'swarm.mjs' ? 3 : 0);
   const { log, rows } = fakeLog();
   assert.equal(alert({ exec, log, root: setup(t) }), 0);
-  assert.equal(calls.at(-1), 'notify-email.mjs');
+  assert.deepEqual(calls.slice(-2), ['notify-email.mjs', join('apply-runner', 'chain.mjs')]);
   assert.deepEqual(rows, ['liveness: FAILED - continuing', 'profile riley: ok', 'run: ok']);
 
   const stalled = fakeLog();
@@ -90,7 +105,7 @@ test('alert: a failed owner page skips the mail; failed reads, hub and calendar 
   const b = fakeExec(['enrich-jd.mjs', 'build-hub.mjs', 'calendar-alert.mjs']);
   const lb = fakeLog();
   assert.equal(alert({ exec: b.exec, log: lb.log, root: setup(t) }), 0);
-  assert.equal(b.calls.at(-1), 'notify-email.mjs');
+  assert.deepEqual(b.calls.slice(-2), ['notify-email.mjs', TAIL]);
   assert.deepEqual(lb.rows, ['enrich: FAILED - continuing', 'profile riley: ok', 'hub: FAILED - continuing', 'calendar: FAILED - continuing', 'run: ok']);
 });
 
@@ -104,7 +119,7 @@ test('alert: a layer whose scan or page fails is not mailed, and the owner still
     const { log, rows } = fakeLog();
     assert.equal(alert({ exec, log, root: setup(t) }), 0);
     assert.ok(!calls.includes(`notify-email.mjs --root ${layer()}`), stage);
-    assert.equal(calls.at(-1), 'notify-email.mjs');
+    assert.deepEqual(calls.slice(-2), ['notify-email.mjs', TAIL]);
     assert.deepEqual(rows, [row, 'run: ok']);
   }
 });

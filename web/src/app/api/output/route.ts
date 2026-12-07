@@ -13,6 +13,8 @@ const TYPES: Record<string, string> = {
   ".md": "text/plain; charset=utf-8",
   ".json": "text/plain; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
+  // Apply-packet screenshots on /review.
+  ".png": "image/png",
 };
 
 type Entry = { path: string; size: number; mtime: number };

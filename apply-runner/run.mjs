@@ -4,20 +4,26 @@
  * config/local-paths.txt so update-system never ships or overwrites it, and it
  * changes nothing under web/ — it drives the web engine from outside.
  *
- * Phase 0 is a dry run and has no submit path. `inspect` opens the posting named
- * by a report's **URL:** line and records the form; `fill` replays it, fills it
- * through the engine's fillSession and writes a review packet to
- * output/{NNN-company-role}/apply/. For the whole session a network interlock
- * aborts every request other than GET/HEAD/OPTIONS: submit-guard.mjs vets clicks
- * only, and a field handler or an Enter keypress can still call
- * form.requestSubmit().
+ * `inspect` opens the posting named by a report's **URL:** line and records the
+ * form; `fill` replays it, fills it through the engine's fillSession and writes a
+ * review packet to output/{NNN-company-role}/apply/. `prep` is inspect, answers
+ * drafted by the web planner, then fill, plus packet.json for /review. `submit`
+ * runs only for a packet Alan approved there (runner.mjs apply passes the hash
+ * from data/apply-approvals.jsonl): it fills again and clicks the sole submit
+ * control only when the answers, the form and the CV still hash to the approval.
+ * For the whole session a network interlock aborts every request other than
+ * GET/HEAD/OPTIONS until that click: submit-guard.mjs vets clicks only, and a
+ * field handler or an Enter keypress can still call form.requestSubmit().
  *
  *   node apply-runner/run.mjs inspect --report N
  *   node apply-runner/run.mjs fill --report N --answers answers.json
+ *   node apply-runner/run.mjs prep --report N
+ *   node apply-runner/run.mjs submit --report N --hash H
  *
- * Exit 0 = clean packet, 2 = parked (reason printed), 1 = error.
+ * Exit 0 = clean packet (or submitted), 2 = parked (reason printed), 1 = error.
  */
 
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
@@ -25,7 +31,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { applicationArtifactPaths } from "../application-artifacts.mjs";
+import { HEADED_APPLY_LAUNCH } from "../apply-scope.mjs";
+import { egressLaunchOptions } from "../lib/egress-proxy.mjs";
 import { isMainModule } from "../lib/is-main-module.mjs";
+import { classifyApplyQuestion, prepareFillAnswers, readApplyProfile } from "../web/src/lib/apply/blank-unknown.mjs";
 import { reportNumberFromCell } from "../web/src/lib/apply/cv-selection.mjs";
 import { factsOf } from "../web/src/lib/apply/drive-action.mjs";
 import { pickComboboxOption } from "../web/src/lib/apply/option-match.mjs";
@@ -34,17 +43,22 @@ import { isSubmitControl, snapshotLabel } from "../web/src/lib/apply/submit-guar
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = join(ROOT, "web");
-const USAGE = "usage: node apply-runner/run.mjs inspect --report N\n       node apply-runner/run.mjs fill --report N --answers answers.json";
+const USAGE = `usage: node apply-runner/run.mjs inspect --report N
+       node apply-runner/run.mjs fill --report N --answers answers.json
+       node apply-runner/run.mjs prep --report N
+       node apply-runner/run.mjs submit --report N --hash H`;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 // URL regexes a form must POST to before submit. The application endpoint never
 // goes here. Dry runs keep this empty so the CV never leaves the machine: the
 // Discord 007 run (2026-10-22) showed Greenhouse uploads the resume on attach
 // by a presigned POST to grnhse-prod-jben-us-west-2.s3.us-west-2.amazonaws.com,
-// which Phase 1 allows on the approved submit run only, then waits for the
-// upload to finish before the click. Snowplow analytics (c.spl.greenhouse.io)
-// stays blocked; the form does not need it.
+// which only the approved submit run adds (S3_UPLOAD), then waits for the upload
+// to finish before the click. Snowplow analytics (c.spl.greenhouse.io) stays
+// blocked; the form does not need it.
 const FILL_ALLOW = [];
+export const S3_UPLOAD = /^https:\/\/grnhse-[\w-]+\.s3[\w.-]*\.amazonaws\.com\//;
+const CAPTCHA_FRAME = /recaptcha|hcaptcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha/i;
 const INTERLOCKS = new WeakMap();
 // openSession closes the context when it aborts, taking its state with it; the
 // blocked log is still the evidence for why the form never rendered.
@@ -91,13 +105,14 @@ export function guardContext(context) {
 export const interlockState = (context) => INTERLOCKS.get(context);
 
 /**
- * Launch Chrome as session.ts headedBrowser() does and pre-seed it, so every
- * context the engine opens blocks service workers (their fetches skip context
- * routes) and gets the interlock.
+ * Launch Chrome as session.ts headedBrowser() does (apply-scope's options behind
+ * the core egress filter) and pre-seed it, so every context the engine opens
+ * blocks service workers (their fetches skip context routes) and gets the
+ * interlock.
  */
 async function seedBrowser() {
   const { chromium } = createRequire(join(WEB, "package.json"))("playwright-core");
-  const browser = await chromium.launch({ channel: "chrome", headless: false, args: ["--window-position=-3200,-3200", "--window-size=1280,940"] });
+  const browser = await chromium.launch(await egressLaunchOptions(HEADED_APPLY_LAUNCH));
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (options = {}) => guardContext(await newContext({ ...options, serviceWorkers: "block" }));
   globalThis.__coHeadedBrowser = browser;
@@ -217,7 +232,7 @@ function parkReason({ fields, issues, frameUrl, confirmed }) {
   return null;
 }
 
-async function loadEngine() {
+export async function loadEngine() {
   // The engine finds the checkout from cwd, which it expects to be web/.
   process.env.CAREER_OPS_CODE_ROOT ??= ROOT;
   // Node strips types, but the engine imports with Next's @/ alias and no .ts
@@ -269,7 +284,9 @@ async function open(engine, url) {
 
 const writeJson = (dir, name, data) => writeFileSync(join(dir, name), `${JSON.stringify(data, null, 2)}\n`);
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
-const park = (reason) => (console.log(`parked: ${reason}`), 2);
+// The reason of the latest park, for packet.json.
+let parked = null;
+const park = (reason) => ((parked = reason), console.log(`parked: ${reason}`), 2);
 
 async function inspect(engine, n, url, dir) {
   const o = await open(engine, url);
@@ -305,14 +322,19 @@ async function inspect(engine, n, url, dir) {
 async function fill(engine, n, url, dir, answersFile) {
   const inspected = readJson(join(dir, "inspect.json"));
   if (inspected.parked) return park(`inspect parked: ${inspected.parked}`);
-  const answerBytes = readFileSync(answersFile);
-  const answers = JSON.parse(answerBytes);
+  const raw = JSON.parse(readFileSync(answersFile, "utf8"));
   // fillSession skips an unknown id silently, and ids are positional: a typo
   // would leave a field empty with nothing to show for it.
-  const ids = new Set(readJson(join(dir, "fields.json")).map((f) => f.id));
-  if (typeof answers !== "object" || answers === null || Array.isArray(answers)) throw new Error("answers.json must be an object of field id to string");
-  const bad = Object.entries(answers).filter(([id, v]) => !ids.has(id) || typeof v !== "string").map(([id]) => id);
+  const fields = readJson(join(dir, "fields.json"));
+  const ids = new Set(fields.map((f) => f.id));
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("answers.json must be an object of field id to string");
+  const bad = Object.entries(raw).filter(([id, v]) => !ids.has(id) || typeof v !== "string").map(([id]) => id);
   if (bad.length) throw new Error(`answers.json: unknown field id or non-string value: ${bad.join(", ")}`);
+  // The fill route's gate: a sponsorship, salary, EEO or legal answer comes from
+  // the profile or stays blank, whatever answers.json says. Hashed after the
+  // gate, so the approval covers what is typed into the form.
+  const answers = gateAnswers(fields, raw, readApplyProfile(engine.userRoot()));
+  const answerBytes = Buffer.from(`${JSON.stringify(answers, null, 2)}\n`);
   rmSync(join(dir, "approval.txt"), { force: true });
   const cvPath = await engine.resolveSessionCv({ application: n });
   if (!cvPath) return park("no-tailored-cv");
@@ -342,14 +364,225 @@ async function fill(engine, n, url, dir, answersFile) {
   }
 }
 
+const essayIds = (fields) => fields.filter((f) => classifyApplyQuestion(f) === "essay").map((f) => f.id);
+
+/**
+ * prepareFillAnswers with essays passed through. Upstream fills an essay only
+ * from profile apply.answers, because the web flow types into a live form. Here
+ * every answer is shown in the /review packet and hashed into the approval, so
+ * Alan reads a drafted essay before it can be sent: the "edited" carve-out the
+ * web route gives text a person typed. Every other category stays gated.
+ */
+export const gateAnswers = (fields, answers, profile) => prepareFillAnswers({ fields, answers, profile, edited: essayIds(fields) });
+
+/** The /api/apply/prefill chain run outside the server: planner draft, then
+ *  blankUnknownDraft and guardAiDirectedAnswers, with drafted essays restored
+ *  (see gateAnswers). Returns { answers } or { error }. */
+/** The planner chain /api/apply/prefill uses. Needs loadEngine()'s resolve hook. */
+export async function loadDraftModules() {
+  const mods = await Promise.all([
+    import("../web/src/lib/clis.ts"),
+    import("../web/src/lib/apply/planner.ts"),
+    import("../web/src/lib/apply/answer-prompt.mjs"),
+    import("../web/src/lib/apply/cv-source.mjs"),
+    import("../web/src/lib/core/profile-path.mjs"),
+    import("../web/src/lib/apply/ai-directed-field.mjs"),
+    import("../web/src/lib/apply/blank-unknown.mjs"),
+    import("../web/src/lib/extract-json-object.mjs"),
+  ]);
+  return Object.assign({}, ...mods);
+}
+
+async function draftAnswers(engine, title, fields, cvPath) {
+  const { resolveCliOrFallback, runPlanner, buildAnswerPrompt, applyCvSource, profileRef, guardAiDirectedAnswers, blankUnknownDraft, extractJsonObject } = await loadDraftModules();
+  const cli = resolveCliOrFallback("claude");
+  if (!cli) return { error: "the claude CLI was not found" };
+  const root = engine.careerOpsRoot();
+  const prompt =
+    engine.profilePreamble() +
+    buildAnswerPrompt({ title, fields, memory: engine.readMemory().trim(), cvSource: applyCvSource(engine.userRoot(), cvPath), profile: profileRef(root) });
+  const run = await runPlanner({
+    cliId: cli.spec.id,
+    spec: cli.spec,
+    binPath: cli.binPath,
+    prompt,
+    fieldCount: fields.length,
+    cwd: root,
+    env: await engine.spawnEnv(),
+    t0: Date.now(),
+    log: (m) => console.log(`planner: ${m}`),
+  });
+  if (run.refused) return { error: run.refused };
+  const { obj } = extractJsonObject(run.buf);
+  if (!obj) return { error: run.buf.trim() ? "planner output did not parse" : `planner produced no output (code ${run.code})` };
+  return { answers: guardAiDirectedAnswers(fields, restoreEssays(fields, obj, blankUnknownDraft(fields, obj, readApplyProfile(engine.userRoot())))).answers };
+}
+
+/** Put the planner's essay text back where blankUnknownDraft blanked it, marked
+ *  `drafted`; an essay the profile states is marked `drafted: false`. */
+export function restoreEssays(fields, raw, gated) {
+  const out = { ...gated };
+  for (const id of essayIds(fields)) {
+    if (out[id]?.value) {
+      out[id] = { ...out[id], drafted: false };
+      continue;
+    }
+    const r = raw?.[id];
+    const text = r && typeof r === "object" ? String(r.value ?? "") : String(r ?? "");
+    if (text.trim()) out[id] = { value: text, needs_confirmation: Boolean(r?.needs_confirmation), drafted: true };
+  }
+  return out;
+}
+
+/**
+ * One row per field for /review: the gated value and where it came from.
+ * `profile` = a stated profile answer, `drafted` = planner text, `blank` = left
+ * empty. `check` carries the planner's own needs_confirmation flag.
+ */
+export function packetAnswers(fields, answers, draft = {}) {
+  return fields.map((f) => {
+    const value = answers[f.id] ?? "";
+    const category = classifyApplyQuestion(f);
+    const fromProfile = category && (category !== "essay" || draft[f.id]?.drafted === false);
+    const source = !value ? "blank" : fromProfile ? "profile" : "drafted";
+    return { id: f.id, label: f.label ?? "", type: f.type ?? "", required: Boolean(f.required), value, source, check: Boolean(draft[f.id]?.needs_confirmation) };
+  });
+}
+
+/** Required fields left blank. The resume upload is the CV, never an answer. */
+export const missingRequired = (rows) => rows.filter((a) => a.required && !a.value && a.type !== "file").map((a) => a.label);
+
+async function prep(engine, n, url, dir, app) {
+  rmSync(join(dir, "packet.json"), { force: true });
+  const packet = { report: Number(n), url, company: app.company, role: app.role, at: new Date().toISOString(), status: "parked", parked: null, hash: null, fingerprint: null, cv: null, answers: [] };
+  const finish = (code) => {
+    packet.status = code === 0 ? "ready" : "parked";
+    packet.parked = code === 0 ? null : parked;
+    writeJson(dir, "packet.json", packet);
+    return code;
+  };
+  let code = await inspect(engine, n, url, dir);
+  if (code) return finish(code);
+  const inspected = readJson(join(dir, "inspect.json"));
+  const fields = readJson(join(dir, "fields.json"));
+  packet.fingerprint = inspected.fingerprint;
+  packet.cv = await engine.resolveSessionCv({ application: n });
+  if (!packet.cv) return finish(park("no-tailored-cv"));
+  const draft = await draftAnswers(engine, inspected.title, fields, packet.cv);
+  if (draft.error) return finish(park(`draft-failed: ${draft.error}`));
+  const values = Object.fromEntries(fields.map((f) => [f.id, String(draft.answers[f.id]?.value ?? "")]));
+  const answers = gateAnswers(fields, values, readApplyProfile(engine.userRoot()));
+  packet.answers = packetAnswers(fields, answers, draft.answers);
+  writeJson(dir, "answers.json", answers);
+  // Still a useful manual packet: the drafts are in it, the form is not filled.
+  const missing = missingRequired(packet.answers);
+  if (missing.length) return finish(park(`needs-answer: ${missing.join("; ")}`));
+  code = await fill(engine, n, url, dir, join(dir, "answers.json"));
+  if (code === 0) packet.hash = readFileSync(join(dir, "approval.txt"), "utf8").trim();
+  return finish(code);
+}
+
+/**
+ * Why submit must not run for this packet, or null. Pure, so the gate is
+ * testable without a browser: the packet must be the one approved, the row must
+ * carry the approve stamp and still be Evaluated, and the answers and CV must
+ * hash to the approval against the form as it was approved.
+ */
+export function submitRefusal({ packet, app, hash, answerBytes, cvBytes }) {
+  if (packet?.status !== "ready" || packet.hash !== hash) return "not-the-approved-packet";
+  if (!/prepared:\s*approved/i.test(app?.notes ?? "")) return "not-approved-on-review";
+  const status = String(app?.status ?? "").trim();
+  if (status.toLowerCase() !== "evaluated") return `tracker-status-${status || "missing"}`;
+  if (approvalHash(answerBytes, packet.fingerprint, cvBytes) !== hash) return "changed-since-approval";
+  return null;
+}
+
+/** application-answers.mjs snapshot of what was sent. */
+export function answersSnapshot(fields, answers, cvPath, date) {
+  const groups = { freeText: [], selections: [], fieldValues: [] };
+  for (const f of fields) {
+    const value = answers[f.id];
+    if (!value || f.type === "file") continue;
+    if (f.type === "textarea") groups.freeText.push({ question: f.label, answer: value });
+    else if (f.options?.length || f.combobox) groups.selections.push({ question: f.label, selection: value });
+    else groups.fieldValues.push({ question: f.label, answer: value });
+  }
+  return { date, state: "submitted", ...groups, files: [{ field: "Resume", path: cvPath }] };
+}
+
+const node = (args) => spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", windowsHide: true });
+
+async function submit(engine, n, url, dir, hash, app) {
+  const packet = readJson(join(dir, "packet.json"));
+  const answerBytes = readFileSync(join(dir, "answers.json"));
+  const answers = JSON.parse(answerBytes);
+  const cvPath = await engine.resolveSessionCv({ application: n });
+  if (!cvPath) return park("no-tailored-cv");
+  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath) });
+  if (refusal) return park(refusal);
+
+  FILL_ALLOW.push(S3_UPLOAD);
+  const o = await open(engine, url);
+  if (o.parked) return park(o.parked);
+  let fields;
+  try {
+    fields = o.fields;
+    if (fingerprint(fields) !== packet.fingerprint) return park("changed-since-approval");
+    const before = parkReason({ fields, issues: o.issues, frameUrl: o.s.frame.url(), confirmed: await isConfirmed(o.s.page) });
+    if (before) return park(before);
+    const result = await engine.fillSession(o.id, answers, fields, cvPath);
+    const retried = await retryComboboxes(o.s, fields, answers, result.steps);
+    if (retried.length) result.issues = await engine.verifyFill(o.s.frame, fields, answers);
+    if (result.navigated || result.issues.length || result.steps.some((s) => !s.ok)) {
+      await o.s.page.screenshot({ path: join(dir, "submit-fill.png"), fullPage: true, timeout: 30_000 }).catch(() => {});
+      return park("fill-issues-on-submit");
+    }
+    // ponytail: network idle stands in for "the resume upload finished". A stuck
+    // upload shows as no confirmation below, never as a second submit.
+    await o.s.page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
+    const control = await soleSubmitControl(o.s.frame);
+    o.lock.armed = true;
+    await o.s.frame.click(`[data-co-ref="${control.ref}"]`, { timeout: 10_000 });
+    let confirmed = false;
+    for (const end = Date.now() + 60_000; !confirmed && Date.now() < end; ) {
+      await o.s.page.waitForTimeout(1000);
+      confirmed = await isConfirmed(o.s.page);
+    }
+    o.lock.armed = false;
+    await o.s.page.screenshot({ path: join(dir, "submitted.png"), fullPage: true, timeout: 30_000 }).catch(() => {});
+    const captcha = o.s.page.frames().some((f) => CAPTCHA_FRAME.test(f.url()));
+    writeJson(dir, "submit.json", { report: Number(n), hash, at: new Date().toISOString(), confirmed, captcha, blocked: o.lock.blocked });
+    // Never retried: a click that went through without showing a confirmation
+    // would be sent twice.
+    if (!confirmed) return park(captcha ? "captcha-on-submit" : "submit-unconfirmed");
+  } finally {
+    await engine.closeSession(o.id);
+  }
+
+  const st = node(["set-status.mjs", "--report", n, "Applied", "--expect", "Evaluated", "--source", "remote", "--note", `submitted by apply-runner, approval ${hash.slice(0, 8)}`, "--json"]);
+  if (st.status !== 0) console.log(`warn: submitted, but set-status exited ${st.status}: ${(st.stdout || st.stderr).trim().slice(0, 300)}`);
+  const reportFile = engine.findReportFile(n);
+  if (reportFile) {
+    writeJson(dir, "answers-submitted.json", answersSnapshot(fields, answers, cvPath, new Date().toISOString().slice(0, 10)));
+    const aa = node(["application-answers.mjs", "--report", reportFile, "--input", join(dir, "answers-submitted.json"), "--state", "submitted"]);
+    if (aa.status !== 0) console.log(`warn: answers not recorded in the report (exit ${aa.status})`);
+  }
+  console.log("ok: submitted");
+  return 0;
+}
+
 async function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log(USAGE);
     return 0;
   }
-  const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: { report: { type: "string" }, answers: { type: "string" } } });
+  const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: { report: { type: "string" }, answers: { type: "string" }, hash: { type: "string" } } });
   const [cmd, ...extra] = positionals;
-  const shape = (cmd === "inspect" && !values.answers) || (cmd === "fill" && values.answers);
+  const plain = !values.answers && !values.hash;
+  const shape =
+    ((cmd === "inspect" || cmd === "prep") && plain) ||
+    (cmd === "fill" && values.answers && !values.hash) ||
+    (cmd === "submit" && !values.answers && /^[0-9a-f]{64}$/.test(values.hash ?? ""));
   if (!shape || extra.length || !/^\d+$/.test(values.report ?? "")) {
     console.error(USAGE);
     return 1;
@@ -362,11 +595,15 @@ async function main(argv) {
   if (reportNumberFromCell(app?.report) !== Number(n)) throw new Error(`tracker row ${n} does not link report ${n}`);
   const url = engine.readReport(n)?.content.match(/^\*\*URL:\*\*\s*(\S+)/m)?.[1];
   if (!url) throw new Error(`report ${n} has no **URL:** line`);
-  const dir = join(applicationArtifactPaths({ reportNum: n, company: app.company, role: app.role, root: join(ROOT, "output") }).root, "apply");
+  // output/ is user layer; /review reads the packet from the same place.
+  const dir = join(applicationArtifactPaths({ reportNum: n, company: app.company, role: app.role, root: join(engine.userRoot(), "output") }).root, "apply");
   mkdirSync(dir, { recursive: true });
   console.log(`packet: ${dir}`);
   try {
-    return cmd === "inspect" ? await inspect(engine, n, url, dir) : await fill(engine, n, url, dir, resolve(values.answers));
+    if (cmd === "inspect") return await inspect(engine, n, url, dir);
+    if (cmd === "fill") return await fill(engine, n, url, dir, resolve(values.answers));
+    if (cmd === "prep") return await prep(engine, n, url, dir, app);
+    return await submit(engine, n, url, dir, values.hash, app);
   } finally {
     await globalThis.__coHeadedBrowser?.close().catch(() => {});
   }

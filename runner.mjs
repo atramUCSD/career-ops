@@ -7,6 +7,8 @@
  *   node runner.mjs alert       scrape, triage, snapshot, mail (07:00 and 19:00)
  *   node runner.mjs sweep       weekly deep hydration (Sunday 03:00)
  *   node runner.mjs sync        one cloud sync pass (every 10 minutes, once deployed)
+ *   node runner.mjs apply-prep  evaluate, tailor and build approval packets (tail of alert)
+ *   node runner.mjs apply       submit the packets approved on /review (started by approve)
  *   node runner.mjs status      scheduled tasks and the latest log rows
  *   node runner.mjs home        open the web dashboard, starting it if needed (the exe's default)
  *   node runner.mjs serve       start the web dashboard if it is down, open nothing (the logon task)
@@ -20,8 +22,10 @@
  * and in the stage scripts. The exe only finds node and this file, so a fix here
  * never needs a rebuild.
  *
- * Every stage is deterministic. No model is invoked and nothing is ever
- * submitted on anyone's behalf: this path reads job boards and writes email.
+ * alert, sweep and sync are deterministic and invoke no model. apply-prep has
+ * the local dashboard run its evaluate and tailor workers under daily caps.
+ * Nothing is submitted except by `apply`, and only after a per-packet approval
+ * on /review (see apply-runner/chain.mjs).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -141,6 +145,23 @@ export function alert({ exec, log, root = ROOT }) {
     return 1;
   }
   log('run', 'ok');
+  // After the mail, so a failure here can never hold it back.
+  applyPrep({ exec, log });
+  return 0;
+}
+
+/** Build approval packets for the day's top postings. Never fatal to its caller. */
+export function applyPrep({ exec, log }) {
+  if (exec([join('apply-runner', 'chain.mjs'), 'daily'])) log('apply-prep', 'FAILED - continuing');
+  return 0;
+}
+
+/** Submit what /review approved. Only failures are logged, like sync. */
+export function apply({ exec, log }) {
+  if (exec([join('apply-runner', 'chain.mjs'), 'drain'])) {
+    log('apply', 'FAILED');
+    return 1;
+  }
   return 0;
 }
 
@@ -246,7 +267,7 @@ export function latestFailed(rows) {
   // Only each chain's latest run counts: a failure an alert has since run clean
   // past would otherwise hold the banner up for days, and a clean alert must
   // not hide a failed sweep. Every row of a run shares its stamp.
-  const chain = r => /^(sweep|sync)/.exec(r[1] || '')?.[0] ?? 'alert';
+  const chain = r => /^(sweep|sync|apply)/.exec(r[1] || '')?.[0] ?? 'alert';
   const latest = {};
   for (const r of rows) latest[chain(r)] ??= r[0];
   return rows.some(r => /FAILED/.test(r[2] || '') && r[0] === latest[chain(r)]);
@@ -410,10 +431,12 @@ function install(root, { sync: withSync, dryRun }) {
 
 // ----------------------------------------------------------------------- CLI
 
-const USAGE = `Usage: node runner.mjs [alert|sweep|sync|status|home|stop|build-exe|install] [--sync] [--dry-run]
-  alert       scrape, triage, snapshot, mail
+const USAGE = `Usage: node runner.mjs [alert|sweep|sync|apply-prep|apply|status|home|stop|build-exe|install] [--sync] [--dry-run]
+  alert       scrape, triage, snapshot, mail, then apply-prep
   sweep       weekly deep hydration
   sync        one cloud sync pass (needs .env)
+  apply-prep  evaluate, tailor and build approval packets under the daily caps
+  apply       submit the packets approved on /review
   status      scheduled tasks and the latest log rows
   home        open the web dashboard, starting it if needed (default)
   serve       start the web dashboard if it is down, open nothing
@@ -421,7 +444,7 @@ const USAGE = `Usage: node runner.mjs [alert|sweep|sync|status|home|stop|build-e
   build-exe   compile scripts/launcher.cs to ${EXE}
   install     register career-ops-alert, -sweep and -dashboard on ${EXE}; --sync adds
               career-ops-sync; --dry-run prints the PowerShell instead`;
-const CHAINS = { alert, sweep, sync };
+const CHAINS = { alert, sweep, sync, 'apply-prep': applyPrep, apply };
 
 export function main(argv, root = ROOT) {
   validateFlags(argv, ['--sync', '--dry-run', '--help', '-h'], USAGE, { requireOperand: true });

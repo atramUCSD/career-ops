@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleHelp, ExternalLink, Send } from "lucide-react";
 import { PanelFindings } from "@/components/panel-findings";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,6 +18,28 @@ export type ReviewBullet = {
   claims: { story: string; claim: string; bucket: "derived-unverified" | "user-cannot-confirm" }[];
 };
 
+export type PacketAnswer = {
+  id: string;
+  label: string;
+  required: boolean;
+  value: string;
+  /** profile = stated in profile.yml, drafted = written by the planner, blank = left empty. */
+  source: "profile" | "drafted" | "blank";
+  /** The planner flagged its own answer as needing confirmation. */
+  check: boolean;
+};
+
+/** apply-runner's packet (lib/apply/review-packet.mjs). `ready` = a filled
+ *  Greenhouse form whose approval hash the submit run must reproduce. */
+export type ReviewPacket = {
+  status: "ready" | "parked";
+  parked: string | null;
+  hash: string | null;
+  url: string;
+  shot: string | null;
+  answers: PacketAnswer[];
+};
+
 export type ReviewItem = {
   n: string;
   company: string;
@@ -29,6 +51,7 @@ export type ReviewItem = {
   bullets: ReviewBullet[];
   /** Newest hiring-panel run on this report, read-only. */
   panel: PanelRun | null;
+  packet: ReviewPacket | null;
   flagged: boolean;
 };
 
@@ -40,7 +63,8 @@ const SOURCE_TONE: Record<ReviewBullet["source"], string> = {
 
 /** The per-application review list. The approve control lives ONLY inside the
  *  expanded detail, below the delta — one application at a time, no batch
- *  approve, and nothing here (or anywhere) submits to an ATS. */
+ *  approve. "Approve & submit" only records the approval; the fork-local
+ *  apply-runner does the submitting, after re-checking the packet's hash. */
 export function ReviewQueue({ items }: { items: ReviewItem[] }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(items.find((i) => i.flagged)?.n ?? null);
@@ -60,13 +84,14 @@ export function ReviewQueue({ items }: { items: ReviewItem[] }) {
 
   async function approve(item: ReviewItem) {
     if (!item.report) return;
+    const hash = item.packet?.status === "ready" ? item.packet.hash : null;
     setBusy(item.n);
     setErr("");
     try {
       const r = await fetch("/api/prepare/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ report: item.report }),
+        body: JSON.stringify(hash ? { report: item.report, submit: true, hash } : { report: item.report }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -89,6 +114,7 @@ export function ReviewQueue({ items }: { items: ReviewItem[] }) {
       {items.map((item) => {
         const isOpen = open === item.n;
         const done = approved.has(item.n);
+        const oneTap = item.packet?.status === "ready";
         return (
           <motion.div key={item.n} {...listItem}>
           <Card inset className="p-0">
@@ -141,6 +167,7 @@ export function ReviewQueue({ items }: { items: ReviewItem[] }) {
 
             {isOpen && (
               <div className="border-t border-border px-4 py-4">
+                {item.packet && <Packet packet={item.packet} />}
                 <Delta item={item} />
 
                 {item.panel && (
@@ -161,15 +188,29 @@ export function ReviewQueue({ items }: { items: ReviewItem[] }) {
                     // The approved state reads as a result, not a dimmed control.
                     className={cn("shrink-0", done && "disabled:opacity-100")}
                   >
-                    {busy !== item.n && <Check aria-hidden className="size-4" />}
-                    {done ? "Approved" : "Approve"}
+                    {busy !== item.n && (oneTap ? <Send aria-hidden className="size-4" /> : <Check aria-hidden className="size-4" />)}
+                    {done ? "Approved" : oneTap ? "Approve & submit" : "Approve"}
                   </Button>
+                  {!oneTap && item.packet?.url && (
+                    <a
+                      href={item.packet.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md text-sm text-brand-text transition-colors duration-150 ease-out hover:underline focus-ring max-sm:min-h-11"
+                    >
+                      <ExternalLink aria-hidden className="size-4" /> Open posting
+                    </a>
+                  )}
                   <span className="text-xs text-faint">
-                    {item.report
-                      ? done
-                        ? "Marked ready — submit it yourself when you’re ready."
-                        : `Stamps report #${item.report} approved. You still submit manually.`
-                      : "No report resolved for this row — can’t approve."}
+                    {!item.report
+                      ? "No report resolved for this row — can’t approve."
+                      : oneTap
+                        ? done
+                          ? "Submitting on the PC. The result comes by mail."
+                          : "Submits exactly the form above, from the PC. Anything changed since it was filled stops it."
+                        : done
+                          ? "Marked ready — submit it yourself when you’re ready."
+                          : `Stamps report #${item.report} approved. You still submit manually.`}
                   </span>
                 </div>
                 <AnimatePresence initial={false}>
@@ -229,6 +270,39 @@ function Delta({ item }: { item: ReviewItem }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The filled form and every answer in it, drafted ones marked. */
+function Packet({ packet }: { packet: ReviewPacket }) {
+  const shown = packet.answers.filter((a) => a.value || a.required);
+  return (
+    <div className="mb-4 space-y-3 border-b border-border pb-4">
+      {packet.status === "parked" && (
+        <p className="flex items-start gap-1.5 text-sm text-warn">
+          <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>Apply by hand: {packet.parked}</span>
+        </p>
+      )}
+      {packet.shot && (
+        // eslint-disable-next-line @next/next/no-img-element -- a local screenshot served by /api/output, not an optimisable asset
+        <img src={packet.shot} alt="The filled application form" loading="lazy" className="w-full rounded-xl border border-border" />
+      )}
+      {shown.length > 0 && (
+        <ul className="space-y-2">
+          {shown.map((a) => (
+            <li key={a.id} className="text-sm">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium">{a.label || a.id}</span>
+                {a.source === "drafted" && <Chip tone="amber">drafted</Chip>}
+                {a.check && <Chip tone="amber">planner unsure</Chip>}
+              </div>
+              <p className={cn("mt-0.5 whitespace-pre-wrap", a.value ? "text-muted" : "text-warn")}>{a.value || "left blank"}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
