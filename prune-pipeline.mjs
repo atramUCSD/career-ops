@@ -45,7 +45,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { parseExpiredLog, EXPIRED_LOG_PATH } from './expired-log.mjs';
 import { buildLocationFilter, normalizeUrlForDedup } from './scan.mjs';
-import { load as loadYaml } from 'js-yaml';
+import { loadYaml } from './lib/yaml-document.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';

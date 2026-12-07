@@ -303,6 +303,10 @@ export async function drain({ root = getCareerOpsRoot(), now = new Date() } = {}
 
 async function main(argv) {
   const [cmd, ...rest] = argv;
+  if (cmd === "--help" || cmd === "-h") {
+    console.log(USAGE);
+    return 0;
+  }
   const dryRun = rest.includes("--dry-run");
   if (cmd === "daily" && rest.every((a) => a === "--dry-run")) return daily({ dryRun });
   if (cmd === "drain" && !rest.length) return drain();
