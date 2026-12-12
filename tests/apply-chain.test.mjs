@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { loadMatrix } from "../lib/posting-matrix.mjs";
 import { capsFrom, daily, DEFAULT_CAPS, isEmployerAts, passesGate, pendingApprovals, reportVerdict, runOutcome, selectPostings, usedToday } from "../apply-runner/chain.mjs";
 
 const row = (c, cb, extra = {}) => ({ u: `https://boards.greenhouse.io/${c}/jobs/${cb}${extra.n ?? ""}`, c, t: "Engineer", cb, status: "pending", ...extra });
@@ -20,6 +21,18 @@ test("picks the highest cb first, at most two per company, within the limit", ()
 test("the company cap only counts inside today's picks, so a capped company does not sink", () => {
   const rows = [row("a", 90), row("a", 89), row("a", 88), row("b", 10)];
   assert.deepEqual(selectPostings(rows, { limit: 3, employerAts: anyHost }).map((p) => `${p.c}${p.cb}`), ["a90", "a89", "b10"]);
+});
+
+test("with a matrix, an agency sinks below a direct employer at equal cb, and halo is context only", () => {
+  const none = "C:/nonexistent-career-ops-profile.yml";
+  const matrix = loadMatrix({ profilePath: none, learnedPath: none });
+  const rows = [row("Robert Half", 70), row("acme", 70), row("Anthropic", 70)];
+  const picks = selectPostings(rows, { limit: 3, employerAts: anyHost, matrix });
+  assert.equal(picks.at(-1).c, "Robert Half");
+  const [halo, plain] = ["Anthropic", "acme"].map((c) => picks.find((p) => p.c === c));
+  assert.ok(Math.abs(halo.prio - plain.prio) < 1e-12, "halo moves nothing");
+  assert.deepEqual(halo.tier, ["frontier_ai_lab"]);
+  assert.equal(selectPostings([row("acme", 50), row("beta", 70)], { limit: 2, employerAts: anyHost, matrix })[0].c, "beta");
 });
 
 test("skips evaluated, blocked, gated, excluded and non-ATS rows", () => {
