@@ -3,10 +3,13 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { portalsConfigPath, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
+import { countVerifiableEntries, verifyTimeoutMs } from "@/lib/portals-verify-budget.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+// The sweep scales with portals.yml; the child timeout below is sized per run
+// (lib/portals-verify-budget.mjs, #8631) and stays under this ceiling.
+export const maxDuration = 1200;
 
 // Orchestrates the core's verify-portals.mjs (#1016) — the SAME ATS-slug
 // validator the CLI uses. Catches the silent 404s that quietly drop a company
@@ -25,9 +28,12 @@ export async function GET() {
   if (!fs.existsSync(verifyPortals)) {
     return Response.json({ available: false, configured: false, companies: [] });
   }
-  if (!fs.existsSync(portalsConfigPath(userRoot()))) {
+  const portalsFile = portalsConfigPath(userRoot());
+  if (!fs.existsSync(portalsFile)) {
     return Response.json({ available: true, configured: false, companies: [] });
   }
+  const entries = countVerifiableEntries(portalsFile);
+  const timeout = verifyTimeoutMs(entries);
 
   const env = await spawnEnv();
   // process.execPath + windowsHide: see api/doctor/route.ts. And a run that did
@@ -40,7 +46,7 @@ export async function GET() {
     execFile(
       process.execPath,
       [verifyPortals],
-      { cwd: resolveCodeRoot(process.cwd(), process.env), env: coreProfileEnv(userRoot(), env), timeout: 110_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      { cwd: resolveCodeRoot(process.cwd(), process.env), env: coreProfileEnv(userRoot(), env), timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
       (e, out, err) => {
         const stdout = out || "";
         if (!e && stdout.trim()) return resolve({ stdout, error: null });
@@ -51,7 +57,7 @@ export async function GET() {
           : typeof e.code === "string"
             ? e.code
             : e.killed
-              ? "timed out"
+              ? `timed out after ${Math.round(timeout / 1000)}s checking ${entries} portals; run node verify-portals.mjs to check them all`
               : e.signal
                 ? `killed by ${e.signal}`
                 : `exit code ${e.code}`;
