@@ -30,7 +30,10 @@ import { sendRaw } from "../gmail-send.mjs";
 import { isMainModule } from "../lib/is-main-module.mjs";
 import { localToday } from "../lib/local-today.mjs";
 import { encodeMime, loadConfig, toBase64Url } from "../notify-email.mjs";
-import { getCareerOpsRoot } from "../path-resolver.mjs";
+import { getCareerOpsRoot, getProfilePath } from "../path-resolver.mjs";
+import { classify, employerTags, featuresFor } from "../lib/posting-class.mjs";
+import { LEARNED_FILE, loadMatrix } from "../lib/posting-matrix.mjs";
+import { priorityFor } from "../lib/posting-priority.mjs";
 import { withPipelineLock } from "../pipeline-lock.mjs";
 import { readApplyProfile } from "../web/src/lib/apply/blank-unknown.mjs";
 import { tailnetHost } from "../web/src/lib/tailnet-host.mjs";
@@ -88,15 +91,29 @@ export function isEmployerAts(url) {
 
 /**
  * Today's evaluation picks: pending, scored, not blocked, never in the ledger,
- * on an employer ATS, highest cb first, at most PER_COMPANY per company inside
- * the picks only.
+ * on an employer ATS, at most PER_COMPANY per company inside the picks only.
+ *
+ * With a posting matrix, the order is its expected-value priority, with cb
+ * standing in for the 1-5 Global the posting does not have yet (0-100 onto
+ * 1-5). Only the company name feeds the matrix: cb already prices freshness
+ * and reposts, so passing age or repost counts would count them twice.
+ * Employer-tier tags (halo, growth) are context only, Alan's call of
+ * 2026-12-12: they are left out of the priority, so every row shares the
+ * employer prior, and ride along on each pick as `tier`. The agency tag still
+ * counts. Without a matrix, highest cb first.
  */
-export function selectPostings(rows, { exclude = new Set(), limit, perCompany = PER_COMPANY, employerAts = isEmployerAts } = {}) {
+export function selectPostings(rows, { exclude = new Set(), limit, perCompany = PER_COMPANY, employerAts = isEmployerAts, matrix } = {}) {
   const perCo = new Map();
   const picks = [];
-  const ranked = rows
-    .filter((r) => r.status === "pending" && r.cb > 0 && !r.gate && r.u && !exclude.has(r.u) && employerAts(r.u))
-    .sort((a, b) => b.cb - a.cb);
+  const eligible = rows.filter((r) => r.status === "pending" && r.cb > 0 && !r.gate && r.u && !exclude.has(r.u) && employerAts(r.u));
+  const ranked = (matrix
+    ? eligible.map((r) => ({
+        ...r,
+        tier: employerTags(r.c, matrix),
+        prio: priorityFor(classify(featuresFor({ company: r.c }, matrix).filter((f) => matrix.signals[f]?.group !== "employer_tier"), matrix), 1 + r.cb / 25, matrix),
+      }))
+    : eligible
+  ).sort((a, b) => (b.prio ?? 0) - (a.prio ?? 0) || b.cb - a.cb);
   for (const r of ranked) {
     if (picks.length >= limit) break;
     const co = String(r.c ?? "").trim().toLowerCase();
@@ -209,16 +226,17 @@ export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = n
     console.log(`evaluation cap reached (${caps.evaluations} today)`);
     return dryRun ? 0 : drain({ root, now });
   }
-  const picks = selectPostings(buildModel({ root }).rows, { exclude: new Set(ledger.map((e) => e.url).filter(Boolean)), limit: left });
+  const matrix = loadMatrix({ profilePath: getProfilePath(root), learnedPath: join(root, LEARNED_FILE) });
+  const picks = selectPostings(buildModel({ root }).rows, { exclude: new Set(ledger.map((e) => e.url).filter(Boolean)), limit: left, matrix });
   if (dryRun) {
-    for (const p of picks) console.log(`${p.cb}\t${p.c}\t${p.t}\t${p.u}`);
+    for (const p of picks) console.log(`${p.cb}\t${p.prio.toFixed(3)}\t${p.tier.join(",") || "-"}\t${p.c}\t${p.t}\t${p.u}`);
     console.log(`${picks.length} pick(s), ${left} evaluation(s) left today`);
     return 0;
   }
 
   const ready = [];
   for (const p of picks) {
-    const base = { url: p.u, company: p.c, role: p.t };
+    const base = { url: p.u, company: p.c, role: p.t, ...(p.tier.length ? { tier: p.tier } : {}) };
     if (runChild(["check-liveness.mjs", p.u]).code !== 0) {
       log({ ...base, stage: "liveness", outcome: "expired or uncertain" });
       continue;
@@ -256,7 +274,7 @@ export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = n
     const prep = runChild(["apply-runner/run.mjs", "prep", "--report", String(Number(report))]);
     const { outcome } = runOutcome(prep.output, prep.code);
     log({ ...base, stage: "prep", report, outcome });
-    ready.push(`${p.c} — ${p.t} (${verdict.score}/5): ${outcome === "ok" ? "one tap" : `apply by hand, ${outcome}`}`);
+    ready.push(`${p.c}${p.tier.length ? ` [${p.tier.join(", ")}]` : ""} — ${p.t} (${verdict.score}/5): ${outcome === "ok" ? "one tap" : `apply by hand, ${outcome}`}`);
   }
   await mail(`career-ops: ${ready.length} application${ready.length === 1 ? "" : "s"} ready to review`, ready, loadConfig(root));
   return drain({ root, now });
