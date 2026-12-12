@@ -40,3 +40,4 @@ lib/posting-matrix.mjs
 lib/posting-class.mjs
 lib/posting-priority.mjs
 posting-matrix.defaults.yml
+web/ARCHITECTURE.md
