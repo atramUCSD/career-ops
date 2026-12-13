@@ -136,7 +136,7 @@ test('alert: a failed layer mail or projection is logged and the chain goes on; 
   assert.equal(lb.rows.at(-1), 'alert: FAILED - state left untouched, next run re-alerts');
 });
 
-test('sweep: liveness findings are not failures, the pending list is the pipeline, --resume only after an interrupted sweep', async t => {
+test('sweep: liveness findings are not failures, the pending list is the pipeline, a resume flag only after an interrupted sweep', async t => {
   const root = setup(t);
   mkdirSync(join(root, 'data'), { recursive: true });
   cpSync(join(fixture, 'data', 'pipeline.md'), join(root, 'data', 'pipeline.md'));
@@ -171,7 +171,7 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const again = fakeExec(['scan-hn.mjs']);
   const l2 = fakeLog();
   assert.equal(await sweep({ exec: again.exec, log: l2.log, root }), 1);
-  assert.deepEqual(again.calls, ['scan-ats-full.mjs --since 10 --resume', 'scan-hn.mjs']);
+  assert.deepEqual(again.calls, ['scan-ats-full.mjs --since 10 --resume-if-compatible', 'scan-hn.mjs']);
   assert.deepEqual(l2.rows, ['sweep-hn: FAILED - liveness and prune skipped']);
 });
 
@@ -182,7 +182,7 @@ test('sweep: a profile with its own alerts gets its own sweep after the owner, r
   const { exec, calls } = fakeExec(['profiles.mjs run riley scan-ats-full.mjs']);
   const { log, rows } = fakeLog();
   assert.equal(await sweep({ exec, log, root, liveness: async () => ({ status: 0, finished: true }) }), 0);
-  assert.equal(calls.at(-1), 'profiles.mjs run riley scan-ats-full.mjs --since 10 --resume');
+  assert.equal(calls.at(-1), 'profiles.mjs run riley scan-ats-full.mjs --since 10 --resume-if-compatible');
   assert.ok(!calls.some(c => c.includes('run plain')));
   assert.deepEqual(rows, ['profile riley sweep-ats: FAILED - continuing', 'sweep: ok']);
 });

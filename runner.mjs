@@ -172,9 +172,12 @@ export function apply({ exec, log }) {
  */
 export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) {
   // scan-ats-full.mjs deletes its checkpoint on a clean finish and exits 1 on
-  // --resume with no checkpoint, so --resume is passed only after an
-  // interrupted sweep. --since 10 overlaps a sweep that slipped a day.
-  const resume = existsSync(join(root, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume'] : [];
+  // --resume with no checkpoint, so a resume flag is passed only after an
+  // interrupted sweep. It is --resume-if-compatible because a plain --resume
+  // exits 1 once portals.yml filters change, which failed every later sweep
+  // until the checkpoint was deleted by hand (2026-12-13).
+  // --since 10 overlaps a sweep that slipped a day.
+  const resume = existsSync(join(root, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume-if-compatible'] : [];
   if (exec(['scan-ats-full.mjs', '--since', '10', ...resume])) {
     log('sweep-ats', 'FAILED - hn, liveness and prune skipped');
     return 1;
@@ -208,7 +211,7 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
   for (const name of profileNames(root)) {
     const dir = join(root, 'profiles', name);
     if (!existsSync(join(dir, 'config', 'alerts.yml'))) continue;
-    const resumeProfile = existsSync(join(dir, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume'] : [];
+    const resumeProfile = existsSync(join(dir, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume-if-compatible'] : [];
     if (exec(['profiles.mjs', 'run', name, 'scan-ats-full.mjs', '--since', '10', ...resumeProfile])) {
       log(`profile ${name} sweep-ats`, 'FAILED - continuing');
     }
