@@ -368,16 +368,38 @@ export async function home({ root = ROOT, probe = answers, start = startWeb, ope
   return 0;
 }
 
-function stop() {
-  const listening = /:3000\s+\S+\s+LISTENING\s+(\d+)/.exec(spawnSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf-8' }).stdout || '');
-  if (!listening) {
+// Only this checkout's Next counts: :3000 is also the default port of every other
+// Next or CRA dev server, and /t /f would take that server's whole tree. The
+// image name alone cannot tell them apart (they are all node.exe), so the
+// command line must name this checkout's web/node_modules/next.
+export function stop({ root = ROOT, run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf-8' }) } = {}) {
+  const pids = [...new Set([...(run('netstat', ['-ano', '-p', 'TCP']).stdout || '').matchAll(/:3000\s+\S+\s+LISTENING\s+(\d+)/g)].map(m => m[1]))];
+  if (!pids.length) {
     console.log('no dashboard running on port 3000');
     return 0;
   }
+  const next = join(root, 'web', 'node_modules', 'next').toLowerCase();
+  const ours = pids.filter(pid => {
+    // pid is \d+ from the regex, so it is safe inside the filter string. Base64
+    // because redirected PowerShell 5.1 writes the OEM code page, turning a
+    // non-ASCII checkout path into U+FFFD; setting [Console]::OutputEncoding
+    // instead would leave the caller's console on 65001 after PowerShell exits.
+    const ps = `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($p.Name, $p.CommandLine) -join [char]10))`;
+    const who = Buffer.from((run('powershell', ['-NoProfile', '-Command', ps]).stdout || '').trim(), 'base64').toString().trim().toLowerCase();
+    return who.startsWith('node.exe') && who.includes(next);
+  });
+  if (!ours.length) {
+    console.error(`runner: port 3000 is held by PID ${pids.join(', ')}, not this checkout's dashboard; left running`);
+    return 1;
+  }
   // The listener is Next's server; the processes above it exit when it does.
-  const r = spawnSync('taskkill', ['/pid', listening[1], '/t', '/f'], { encoding: 'utf-8' });
-  console.log((r.stdout || r.stderr).trim());
-  return r.status ?? 1;
+  let code = 0;
+  for (const pid of ours) {
+    const r = run('taskkill', ['/pid', pid, '/t', '/f']);
+    console.log((r.stdout || r.stderr || '').trim());
+    code ||= r.status ?? 1;
+  }
+  return code;
 }
 
 // --------------------------------------------------------- exe and scheduling
