@@ -427,10 +427,10 @@ export function InboxTriage({
   };
 
   const keyActions = useRef({
-    save, skip, skipSelected, selectedSize: selected.size, visible, cursor, capped, orderedLength: ordered.length, scoreByUrl,
+    save, skip, skipSelected, selectedSize: selected.size, visible, cursor, capped, orderedLength: ordered.length, scoreByUrl, view,
   });
   useLayoutEffect(() => {
-    keyActions.current = { save, skip, skipSelected, selectedSize: selected.size, visible, cursor, capped, orderedLength: ordered.length, scoreByUrl };
+    keyActions.current = { save, skip, skipSelected, selectedSize: selected.size, visible, cursor, capped, orderedLength: ordered.length, scoreByUrl, view };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -454,6 +454,9 @@ export function InboxTriage({
         repeat: event.repeat,
       });
       if (!command) return;
+      // Matrix shows only the picked dot, so the list cursor points at a row that
+      // is not on screen: s or x would save or skip a posting unseen.
+      if (current.view === "matrix" && command !== "skip-selected") return;
       if (command === "next" || command === "prev") {
         event.preventDefault();
         const delta = command === "next" ? 1 : -1;
