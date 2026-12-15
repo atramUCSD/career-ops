@@ -9,11 +9,13 @@
  * @param {string} url
  * @param {unknown} body
  * @param {(ev: object) => void} onEvent parsed NDJSON line
+ * @param {AbortSignal} [signal] aborting closes the request, so the route's stream cancel() kills its child
  * @returns {Promise<{status: number, errorBody: object | null}>}
  */
-export function postNdjsonXhr(url, body, onEvent) {
+export function postNdjsonXhr(url, body, onEvent, signal) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.open("POST", url, true);
     xhr.setRequestHeader("Content-Type", "application/json");
     xhr.setRequestHeader("Accept", "application/x-ndjson, application/json");
@@ -63,5 +65,6 @@ export function postNdjsonXhr(url, body, onEvent) {
       reject(err);
     };
     xhr.send(JSON.stringify(body));
+    if (signal?.aborted) xhr.abort();
   });
 }
