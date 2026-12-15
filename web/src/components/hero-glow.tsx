@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 
 // The career-ops-docs home signature: an animated grain-gradient glow. Deferred
-// to browser idle, skipped on reduced-motion, ssr:false → zero LCP cost. Renders
+// to browser idle, skipped on reduced-motion and phone widths, ssr:false → zero LCP cost. Renders
 // grain in the corners (transparent center) so the dot-grid shows through.
 const GrainGradient = dynamic(
   () => import("@paper-design/shaders-react").then((m) => m.GrainGradient),
@@ -49,6 +49,9 @@ export function HeroGlow({ settle = false }: { settle?: boolean }) {
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Phones keep the static corners: the shader is a 278 KB WebGL chunk, and the
+    // dashboard is read over a phone connection away from the desk.
+    if (window.matchMedia("(max-width: 639px)").matches) return;
 
     const readTheme = () => setDark(document.documentElement.classList.contains("dark"));
     readTheme();
