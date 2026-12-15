@@ -149,7 +149,7 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
               <>
                 {shown.newThisWeek > 0 && (
                   <>
-                    {rich(t.n(shown.newThisWeek, "{count} new match this week.", "{count} new matches this week."), { count: <CountUp value={shown.newThisWeek} className="text-brand" /> })}{" "}
+                    {rich(t.n(shown.newThisWeek, "{count} new role this week.", "{count} new roles this week."), { count: <CountUp value={shown.newThisWeek} className="text-brand" /> })}{" "}
                   </>
                 )}
                 {shown.overdue > 0 && (
@@ -213,7 +213,7 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
           <div className="glass relative mt-8 grid divide-y divide-border overflow-hidden rounded-2xl sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             {[
               { href: "/followups", Icon: Bell, value: loaded ? <CountUp value={due} /> : "–", label: t("Follow-ups due"), hint: overdue ? t("{n} overdue", { n: overdue }) : t("A nudge beats silence") },
-              { href: "/pipeline?tab=evaluated", Icon: CircleHelp, value: <CountUp value={awaiting.length} />, label: t("Awaiting your decision"), hint: t("Scored: apply or skip") },
+              { href: "/pipeline?tab=evaluated", Icon: CircleHelp, value: <CountUp value={awaiting.length} />, label: t("Awaiting your decision"), hint: t("Scored: apply or discard") },
               {
                 href: "/pipeline",
                 Icon: Sparkles,

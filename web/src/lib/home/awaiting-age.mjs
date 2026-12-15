@@ -77,6 +77,6 @@ export function ageLabels(age) {
     open:
       open.state === "closed" ? (open.checkedDays === null ? "Closed" : `Closed, checked ${ago(open.checkedDays)}`)
       : open.state === "open" ? `Open, checked ${open.checkedDays === null ? "earlier" : ago(open.checkedDays)}`
-      : "Not checked",
+      : "Open? Not checked yet",
   };
 }

@@ -94,7 +94,7 @@ export function FacetChips({
           <Input
             value={kw}
             onChange={(e) => setKw(e.target.value)}
-            placeholder={t("Filter by company or role…")}
+            placeholder={t("Company or role…")}
             aria-label="Filter by company or role"
             className="bg-surface/60 pl-9 max-sm:min-h-11"
           />
@@ -143,7 +143,7 @@ export function FacetChips({
             size="sm"
             value={locQ}
             onChange={(e) => setLocQ(e.target.value)}
-            placeholder={t("location…")}
+            placeholder={t("Location…")}
             aria-label={t("Filter by location")}
             className="w-28 rounded-full bg-surface/40 px-3 max-sm:min-h-11"
           />
