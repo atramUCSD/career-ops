@@ -169,6 +169,19 @@ test("submitRefusal lets through only the approved, unchanged packet of an appro
   // A click that was never recorded outranks everything else: the row still
   // looks Evaluated and approved, which is exactly what would send it twice.
   assert.equal(submitRefusal({ ...ok, started: true }), "submit-interrupted");
+  // A confirmed send is refused for good, even when set-status failed and left
+  // the row Evaluated, and it outranks the marker it also left.
+  assert.equal(submitRefusal({ ...ok, submitted: true }), "already-submitted");
+  assert.equal(submitRefusal({ ...ok, started: true, submitted: true }), "already-submitted");
+  assert.equal(submitRefusal({ ...ok, app: { ...app, status: "Applied" }, started: true, submitted: true }), "already-submitted");
+});
+
+test("submit prints the clicking line once, after the marker and before the click", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "apply-runner", "run.mjs"), "utf8");
+  assert.equal(src.split('console.log("clicking: ').length, 2, "chain.mjs's submit cap counts only runs that print it");
+  const [marker, line, click] = ['"submit-started.json", {', 'console.log("clicking: ', ".click(`[data-co-ref="].map((s) => src.indexOf(s));
+  assert.ok(marker > 0 && marker < line && line < click);
 });
 
 test("packet answers record where each value came from; the resume never counts as missing", () => {

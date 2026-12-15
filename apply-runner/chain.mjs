@@ -15,8 +15,10 @@
  * re-checks the approval hash itself.
  *
  * Every step appends one line to data/apply-ledger.jsonl. The daily caps
- * (apply.daily in config/profile.yml) count from it by local day, and a URL in
- * it is never picked again.
+ * (apply.daily in config/profile.yml) count from it by local day, and a URL
+ * with a final line in it is never picked again. A run that never reached a
+ * worker (dashboard down, CLI usage limit) is not final and costs no cap; an
+ * uncertain liveness check is final only on its third strike.
  */
 
 import { spawnSync } from "node:child_process";
@@ -72,7 +74,50 @@ export function capsFrom(profile) {
   );
 }
 
-export const usedToday = (ledger, stage, day) => ledger.filter((e) => e.stage === stage && e.day === day).length;
+// The CLI refused before doing any work, or the dashboard never started a
+// worker. 422 is a truncated JD: the posting's own problem, so it stays final.
+const LIMIT_RE = /hit your .*limit|usage limit|rate limit|too many requests/i;
+const NO_WORKER_RE = /ECONNREFUSED|ECONNRESET|socket hang up|answered (?!422)\d{3}/;
+const UNCERTAIN_TRIES = 3;
+
+/** A failed evaluate or tailor run that never reached a worker: it spent nothing, so it is retried. */
+export const retryable = (e) =>
+  (e.stage === "evaluate" || e.stage === "tailor") && /^failed: /.test(e.outcome ?? "") && (LIMIT_RE.test(e.outcome) || NO_WORKER_RE.test(e.outcome));
+
+/**
+ * Lines that count toward a cap. A submit line with `clicked: false` was
+ * refused before the click; one without the field (older or hand-written)
+ * counts, so the cap fails closed.
+ */
+export const usedToday = (ledger, stage, day) => ledger.filter((e) => e.stage === stage && e.day === day && e.clicked !== false && !retryable(e)).length;
+
+/**
+ * URLs never picked again: any line but a retryable one, and uncertain
+ * liveness on its UNCERTAIN_TRIES-th strike. Lines after the report (gate,
+ * tailor, prep) stay final: buildModel matches the tracker on the exact
+ * company and title, so an evaluated posting can still look pending.
+ * ponytail: the strike count is the ceiling for a URL that is always
+ * uncertain; picks are not backfilled, so each strike costs a pick slot.
+ */
+export function excludedUrls(ledger) {
+  const strikes = new Map();
+  const out = new Set();
+  for (const e of ledger) {
+    if (!e.url || retryable(e)) continue;
+    if (e.stage === "liveness" && e.outcome === "uncertain") {
+      strikes.set(e.url, (strikes.get(e.url) ?? 0) + 1);
+      if (strikes.get(e.url) < UNCERTAIN_TRIES) continue;
+    }
+    out.add(e.url);
+  }
+  return out;
+}
+
+/** check-liveness.mjs exits 1 for expired and uncertain alike; only its Results line tells them apart. */
+export function livenessVerdict(output, code) {
+  if (code === 0) return "active";
+  return /^Results: .*\b[1-9]\d* expired\b/m.test(output) ? "expired" : "uncertain";
+}
 
 /**
  * Whether a URL is the employer's own applicant tracking system (or a
@@ -145,14 +190,18 @@ export function pendingApprovals(approvals, ledger) {
   });
 }
 
-/** The last `ok:` / `parked:` line of a run.mjs child, plus any `warn:` lines. */
+/**
+ * The last `ok:` / `parked:` line of a run.mjs child, plus any `warn:` lines,
+ * and whether it reached the submit click (an `error:` can fall either side).
+ */
 export function runOutcome(output, code) {
   const lines = output.split(/\r?\n/);
   const last = lines.filter((l) => /^(ok|parked): /.test(l)).pop();
   const warn = lines.filter((l) => l.startsWith("warn: ")).map((l) => l.slice(6));
-  if (code === 0) return { outcome: "ok", warn };
-  if (code === 2 && last?.startsWith("parked: ")) return { outcome: `parked: ${last.slice(8)}`, warn };
-  return { outcome: `error: ${lines.filter(Boolean).pop() ?? `exit ${code}`}`.slice(0, 300), warn };
+  const clicked = lines.some((l) => l.startsWith("clicking: "));
+  if (code === 0) return { outcome: "ok", warn, clicked };
+  if (code === 2 && last?.startsWith("parked: ")) return { outcome: `parked: ${last.slice(8)}`, warn, clicked };
+  return { outcome: `error: ${lines.filter(Boolean).pop() ?? `exit ${code}`}`.slice(0, 300), warn, clicked };
 }
 
 function runChild(args) {
@@ -208,7 +257,10 @@ async function mail(subject, items, cfg) {
   }
 }
 
-export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = new Date() } = {}) {
+// A static asset, as runner.mjs probes: the home page can miss 5 s on a cold cache.
+const dashboardUp = () => fetch(new URL("/icon.svg", WEB), { signal: AbortSignal.timeout(5000) }).then((r) => r.status < 500, () => false);
+
+export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = new Date(), probe = dashboardUp } = {}) {
   const ledgerFile = join(root, "data", "apply-ledger.jsonl");
   const day = localToday(now);
   const log = (entry) => appendJsonl(ledgerFile, { at: new Date().toISOString(), day, ...entry });
@@ -226,8 +278,13 @@ export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = n
     console.log(`evaluation cap reached (${caps.evaluations} today)`);
     return dryRun ? 0 : drain({ root, now });
   }
+  if (!dryRun && !(await probe())) {
+    console.error(`apply-prep: dashboard at ${WEB} does not answer; nothing evaluated, picks kept for the next run`);
+    await drain({ root, now });
+    return 1;
+  }
   const matrix = loadMatrix({ profilePath: getProfilePath(root), learnedPath: join(root, LEARNED_FILE) });
-  const picks = selectPostings(buildModel({ root }).rows, { exclude: new Set(ledger.map((e) => e.url).filter(Boolean)), limit: left, matrix });
+  const picks = selectPostings(buildModel({ root }).rows, { exclude: excludedUrls(ledger), limit: left, matrix });
   if (dryRun) {
     for (const p of picks) console.log(`${p.cb}\t${p.prio.toFixed(3)}\t${p.tier.join(",") || "-"}\t${p.c}\t${p.t}\t${p.u}`);
     console.log(`${picks.length} pick(s), ${left} evaluation(s) left today`);
@@ -237,19 +294,25 @@ export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = n
   const ready = [];
   for (const p of picks) {
     const base = { url: p.u, company: p.c, role: p.t, ...(p.tier.length ? { tier: p.tier } : {}) };
-    if (runChild(["check-liveness.mjs", p.u]).code !== 0) {
-      log({ ...base, stage: "liveness", outcome: "expired or uncertain" });
+    const live = runChild(["check-liveness.mjs", p.u]);
+    const alive = livenessVerdict(live.output, live.code);
+    if (alive !== "active") {
+      log({ ...base, stage: "liveness", outcome: alive });
       continue;
     }
     let report;
+    let entry;
     try {
       const events = await postNdjson("/api/run", { kind: "evaluate", input: p.u, cliId: "claude" });
       report = events.find((e) => e.type === "done" && e.reportN)?.reportN;
       const err = events.find((e) => e.type === "error" || e.type === "gated");
-      log({ ...base, stage: "evaluate", report, outcome: report ? "ok" : `failed: ${err?.msg ?? err?.message ?? "no report"}`.slice(0, 300) });
+      entry = { ...base, stage: "evaluate", report, outcome: report ? "ok" : `failed: ${err?.msg ?? err?.message ?? "no report"}`.slice(0, 300) };
     } catch (e) {
-      log({ ...base, stage: "evaluate", outcome: `failed: ${e.message}`.slice(0, 300) });
+      entry = { ...base, stage: "evaluate", outcome: `failed: ${e.message}`.slice(0, 300) };
     }
+    log(entry);
+    // Every remaining pick would hit the same wall.
+    if (retryable(entry)) break;
     if (!report) continue;
     const file = readdirReport(root, report);
     const verdict = reportVerdict(file ? readFileSync(file, "utf8") : "");
@@ -266,10 +329,12 @@ export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = n
       const events = await postNdjson("/api/prepare", { urls: [p.u], cliId: "claude" });
       tailored = events.some((e) => e.type === "item" && e.status === "prepared");
       const err = events.find((e) => e.type === "error" || (e.type === "item" && e.status === "failed"));
-      log({ ...base, stage: "tailor", report, outcome: tailored ? "ok" : `failed: ${err?.error ?? err?.msg ?? "not prepared"}`.slice(0, 300) });
+      entry = { ...base, stage: "tailor", report, outcome: tailored ? "ok" : `failed: ${err?.error ?? err?.msg ?? "not prepared"}`.slice(0, 300) };
     } catch (e) {
-      log({ ...base, stage: "tailor", report, outcome: `failed: ${e.message}`.slice(0, 300) });
+      entry = { ...base, stage: "tailor", report, outcome: `failed: ${e.message}`.slice(0, 300) };
     }
+    log(entry);
+    if (retryable(entry)) break;
     if (!tailored) continue;
     const prep = runChild(["apply-runner/run.mjs", "prep", "--report", String(Number(report))]);
     const { outcome } = runOutcome(prep.output, prep.code);
@@ -305,9 +370,9 @@ export async function drain({ root = getCareerOpsRoot(), now = new Date() } = {}
           return;
         }
         const run = runChild(["apply-runner/run.mjs", "submit", "--report", String(next.report), "--hash", next.hash]);
-        const { outcome, warn } = runOutcome(run.output, run.code);
+        const { outcome, warn, clicked } = runOutcome(run.output, run.code);
         const result = outcome === "ok" ? "submitted" : outcome;
-        appendJsonl(ledgerFile, { at: new Date().toISOString(), day, stage: "submit", report: next.report, hash: next.hash, outcome: result, ...(warn.length ? { warn } : {}) });
+        appendJsonl(ledgerFile, { at: new Date().toISOString(), day, stage: "submit", report: next.report, hash: next.hash, outcome: result, clicked, ...(warn.length ? { warn } : {}) });
         results.push(`Report #${next.report}: ${result}${warn.length ? ` (${warn.join("; ")})` : ""}`);
       }
     }, { timeoutMs: 5000 });

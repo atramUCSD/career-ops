@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadMatrix } from "../lib/posting-matrix.mjs";
-import { capsFrom, daily, DEFAULT_CAPS, isEmployerAts, passesGate, pendingApprovals, reportVerdict, runOutcome, selectPostings, usedToday } from "../apply-runner/chain.mjs";
+import { capsFrom, daily, DEFAULT_CAPS, excludedUrls, isEmployerAts, livenessVerdict, passesGate, pendingApprovals, reportVerdict, retryable, runOutcome, selectPostings, usedToday } from "../apply-runner/chain.mjs";
 
 const row = (c, cb, extra = {}) => ({ u: `https://boards.greenhouse.io/${c}/jobs/${cb}${extra.n ?? ""}`, c, t: "Engineer", cb, status: "pending", ...extra });
 const anyHost = () => true;
@@ -94,9 +94,96 @@ test("pending approvals: each report and hash once, minus those with a submit ou
 });
 
 test("runOutcome reads run.mjs's last ok/parked line and its warnings", () => {
-  assert.deepEqual(runOutcome("packet: x\nwarn: set-status exited 4\nok: submitted\n", 0), { outcome: "ok", warn: ["set-status exited 4"] });
-  assert.deepEqual(runOutcome("parked: inspect\nparked: captcha-on-submit\n", 2), { outcome: "parked: captcha-on-submit", warn: [] });
+  assert.deepEqual(runOutcome("packet: x\nwarn: set-status exited 4\nok: submitted\n", 0), { outcome: "ok", warn: ["set-status exited 4"], clicked: false });
+  assert.deepEqual(runOutcome("parked: inspect\nparked: captcha-on-submit\n", 2), { outcome: "parked: captcha-on-submit", warn: [], clicked: false });
   assert.equal(runOutcome("Error: boom\n", 1).outcome, "error: Error: boom");
+});
+
+test("runOutcome says whether the submit click was reached, whichever way the run ended", () => {
+  const click = "clicking: sole submit control\n";
+  assert.equal(runOutcome(`${click}parked: submit-unconfirmed\n`, 2).clicked, true);
+  assert.equal(runOutcome("parked: changed-since-approval\n", 2).clicked, false);
+  assert.deepEqual(runOutcome(`${click}Error: closeSession boom\n`, 1), { outcome: "error: Error: closeSession boom", warn: [], clicked: true });
+  assert.equal(runOutcome("Error: 2 submit controls: A | B\n", 1).clicked, false);
+  assert.equal(runOutcome(`${click}ok: submitted\n`, 0).clicked, true);
+});
+
+test("the submit cap counts clicks only, and a line without the field fails closed", () => {
+  const day = "2026-12-05";
+  const s = (outcome, extra = {}) => ({ day, stage: "submit", outcome, ...extra });
+  const ledger = [
+    s("submitted", { clicked: true }),
+    s("parked: submit-unconfirmed", { clicked: true }),
+    s("parked: captcha-on-submit", { clicked: true }),
+    s("parked: not-the-approved-packet", { clicked: false }),
+    s("error: 2 submit controls", { clicked: false }),
+    s("submitted"),
+    s("submitted", { clicked: true, day: "2026-12-04" }),
+  ];
+  assert.equal(usedToday(ledger, "submit", day), 4);
+});
+
+test("livenessVerdict keeps expired and uncertain apart", () => {
+  assert.equal(livenessVerdict("✅ active     https://x\n\nResults: 1 active  0 expired  0 uncertain  (1 via API, no browser)\n", 0), "active");
+  assert.equal(livenessVerdict("❌ expired    https://x\n           gone\n\nResults: 0 active  1 expired  0 uncertain  (0 via API, no browser)\n", 1), "expired");
+  assert.equal(livenessVerdict("⚠️ uncertain  https://x\n           browser unavailable\n\nResults: 0 active  0 expired  1 uncertain  (0 via API, no browser)\n", 1), "uncertain");
+  assert.equal(livenessVerdict("Fatal: boom\n", 1), "uncertain");
+});
+
+const LIMIT = "failed: You've hit your 5-hour limit · resets 10:50am (America/Los_Angeles)";
+const REFUSED = "failed: connect ECONNREFUSED 127.0.0.1:3000";
+
+test("a run that never reached a worker costs no cap; one that ran does", () => {
+  const day = "2026-12-14";
+  const ev = (outcome) => ({ day, stage: "evaluate", ...(outcome === undefined ? {} : { outcome }) });
+  const ledger = [
+    ev(LIMIT),
+    ev(REFUSED),
+    ev("failed: /api/run answered 500: x"),
+    ev("ok"),
+    ev("failed: This evaluation didn't produce a report to save, so it isn't in your tracker"),
+    ev("failed: /api/run answered 422: truncated"),
+    ev(undefined),
+  ];
+  assert.equal(usedToday(ledger, "evaluate", day), 4);
+  assert.equal(retryable({ stage: "gate", outcome: `skip: ${LIMIT}` }), false);
+  const tailor = [{ day, stage: "tailor", outcome: LIMIT }, { day, stage: "tailor", outcome: "ok" }];
+  assert.equal(usedToday(tailor, "tailor", day), 1);
+});
+
+test("only a final ledger line keeps a URL from being picked again", () => {
+  const l = (url, stage, outcome) => ({ url, stage, outcome });
+  const ledger = [
+    l("expired", "liveness", "expired"),
+    l("evaluated", "evaluate", "ok"),
+    l("gated", "gate", "skip: score 3.1, High Confidence"),
+    l("noreport", "evaluate", "failed: This evaluation didn't produce a report"),
+    l("legacy", "liveness", "expired or uncertain"),
+    l("limit", "evaluate", LIMIT),
+    l("refused", "evaluate", REFUSED),
+    l("twice", "liveness", "uncertain"),
+    l("twice", "liveness", "uncertain"),
+    l("thrice", "liveness", "uncertain"),
+    l("thrice", "liveness", "uncertain"),
+    l("thrice", "liveness", "uncertain"),
+  ];
+  assert.deepEqual([...excludedUrls(ledger)].sort(), ["evaluated", "expired", "gated", "legacy", "noreport", "thrice"]);
+});
+
+test("daily with the dashboard down evaluates nothing, keeps every pick and exits 1", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const root = mkdtempSync(join(tmpdir(), "apply-chain-"));
+  try {
+    mkdirSync(join(root, "config"));
+    writeFileSync(join(root, "config", "profile.yml"), "apply:\n  daily:\n    evaluations: 1\n");
+    // No portals.yml or pipeline.md: reaching buildModel or liveness would throw.
+    assert.equal(await daily({ root, probe: async () => false }), 1);
+    assert.equal(existsSync(join(root, "data", "apply-ledger.jsonl")), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("daily does nothing until apply.daily is in the profile", async () => {
