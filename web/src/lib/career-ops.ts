@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { fitTargetsFromProfile } from "@/lib/core/inbox-rank.mjs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1096,6 +1097,8 @@ export type TriageProfile = {
   authorizedRegions: string[];
   /** least-senior level the candidate targets → the below-target warning */
   targetSeniority: Seniority | null;
+  /** roles, places, remote and pay floor → the inbox matrix's formula axis */
+  fitTargets: ReturnType<typeof fitTargetsFromProfile> | null;
 };
 
 /** The candidate's own triage config from config/profile.yml, so the inbox's
@@ -1110,8 +1113,9 @@ export function readTriageProfile(): TriageProfile {
     return {
       authorizedRegions: profileAuthorizedRegions(parsed),
       targetSeniority: profileTargetSeniority(parsed),
+      fitTargets: fitTargetsFromProfile(parsed),
     };
   } catch {
-    return { authorizedRegions: [], targetSeniority: null };
+    return { authorizedRegions: [], targetSeniority: null, fitTargets: null };
   }
 }

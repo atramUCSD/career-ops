@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Undo2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { listItem } from "@/components/ui/motion";
@@ -20,6 +20,7 @@ import { cursorAfterRemoval, inboxCommand, moveCursor, selectionWithout, typingF
 import { canScoreInboxJob, inboxScoreTarget, skippableJobs } from "@/lib/inbox-score-target.mjs";
 import { FacetChips } from "./facet-chips";
 import { TriageRow, type RowScore } from "./triage-row";
+import { InboxMatrix } from "./inbox-matrix";
 import { characterizeBatch, ShortlistTray, type PrepProgress, type ShortItem } from "./shortlist-tray";
 import { readSavedCliId, resolveCliId } from "@/lib/saved-cli";
 import { cn } from "@/lib/cn";
@@ -29,6 +30,7 @@ import { useEvaluationOptions } from "@/components/evaluation-options";
 import { CONFIG_KEY, subscribeConfig } from "@/lib/config-events.mjs";
 import { DEFAULT_INBOX_SORT, INBOX_SORT_STORAGE_KEY, readInboxSort, writeInboxSort } from "@/lib/inbox-sort-pref.mjs";
 import { useT } from "@/components/i18n-provider";
+import { bandCounts, fitBand } from "@/lib/inbox-bands.mjs";
 
 // Legacy: the shortlist lived here before data/ui-state.json; read once to migrate.
 const SHORTLIST_KEY = "career-ops:shortlist";
@@ -38,6 +40,16 @@ const BATCH = 20;
 function browserStorage(): Storage | null {
   try { return window.localStorage; } catch { return null; }
 }
+// Phones open the inbox in focus view (one posting at a time); wider screens get
+// the list with the filters in a side rail. The List/Focus toggle overrides it.
+const PHONE_QUERY = "(max-width: 639px)";
+function subscribePhone(onChange: () => void) {
+  const query = window.matchMedia(PHONE_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+type Band = ReturnType<typeof fitBand>;
+const BAND_DOT: Record<Band, string> = { premier: "bg-good", strong: "bg-info", ordinary: "bg-faint", low: "bg-faint/50", unranked: "bg-faint/50" };
 type UndoNotice = { label: string; fn: () => Promise<void>; busy?: boolean; error?: string };
 
 // The inbox as a TRIAGE surface: Abundance → Triage → Shortlist → Opt-in Score.
@@ -72,7 +84,12 @@ export function InboxTriage({
   const [seniorities, setSeniorities] = useState<Set<Seniority>>(() => new Set());
   const [locQ, setLocQ] = useState("");
   const [kw, setKw] = useState("");
+  const [bandsOn, setBandsOn] = useState<Set<Band>>(() => new Set());
   const [showAll, setShowAll] = useState(false);
+  const isPhone = useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE_QUERY).matches, () => false);
+  const [viewPick, setViewPick] = useState<"list" | "focus" | "matrix" | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const view = viewPick ?? (isPhone ? "focus" : "list");
   // Both start on the default so server and client render the same; the mount
   // effect loads this browser's saved default. Picking a sort only changes the
   // view; "Make default" is what saves it.
@@ -241,7 +258,7 @@ export function InboxTriage({
     return SENIORITY_ORDER.filter((s) => set.has(s));
   }, [enriched, hidden]);
 
-  const filtered = useMemo(
+  const facetMatched = useMemo(
     () =>
       enriched.filter((e) => {
         if (hidden.includes(e.job.url)) return false;
@@ -254,6 +271,14 @@ export function InboxTriage({
       }),
     [enriched, hidden, within, sources, seniorities, locQ, kw],
   );
+  // Band counts come from the other facets only, so picking a band never zeroes the rest.
+  const bands = useMemo(() => bandCounts(facetMatched.map((e) => e.job.fit?.score)), [facetMatched]);
+  const filtered = useMemo(
+    () => (bandsOn.size ? facetMatched.filter((e) => bandsOn.has(fitBand(e.job.fit?.score))) : facetMatched),
+    [facetMatched, bandsOn],
+  );
+  const bandLabel = (band: Band) =>
+    band === "premier" ? t("Premier") : band === "strong" ? t("Strong") : band === "ordinary" ? t("Ordinary") : band === "low" ? t("Low") : t("Not ranked");
 
   // Fit order lives in core/inbox-rank.mjs. This is the only sort.
   const ordered = useMemo(() => orderInbox(filtered.map((entry) => ({
@@ -262,7 +287,7 @@ export function InboxTriage({
     fit: entry.job.fit ?? null,
   })), sortMode), [filtered, sortMode]);
 
-  const anyFacet = within != null || sources.size > 0 || seniorities.size > 0 || locQ.trim() !== "" || kw.trim() !== "";
+  const anyFacet = bandsOn.size > 0 || within != null || sources.size > 0 || seniorities.size > 0 || locQ.trim() !== "" || kw.trim() !== "";
   // Keep the batch cap with filters on too: filters sit under the list, so an
   // uncapped match set pushes what the filter did off screen.
   const capped = !showAll;
@@ -272,7 +297,7 @@ export function InboxTriage({
 
   useEffect(() => {
     setShowAll(false);
-  }, [within, sources, seniorities, locQ, kw]);
+  }, [within, sources, seniorities, locQ, kw, bandsOn]);
   // Chip/facet changes only — scrolling on every locQ/kw keystroke pulls the
   // focused text input out of view while the user is still typing.
   useEffect(() => {
@@ -391,6 +416,14 @@ export function InboxTriage({
   const skipSelected = () => {
     const jobs = skippableJobs(enriched.filter((e) => selected.has(e.job.url)).map((e) => e.job), scoreByUrl);
     skipUrls(jobs, t("Skipped {n}", { n: jobs.length }));
+  };
+
+  // Focus view: the cursor row is the one on screen; Save and Next move on, Skip lets the next row slide in.
+  const focusIndex = visible.length ? Math.min(Math.max(cursor, 0), visible.length - 1) : -1;
+  const focusRow = focusIndex >= 0 ? visible[focusIndex] : null;
+  const focusMove = (delta: 1 | -1) => {
+    if (delta > 0 && capped && focusIndex >= visible.length - 1) setShowAll(true);
+    setCursor(Math.max(0, focusIndex + delta));
   };
 
   const keyActions = useRef({
@@ -580,7 +613,8 @@ export function InboxTriage({
   };
 
   return (
-    <div className={cn("mt-4 max-w-3xl", shortlist.length > 0 && "pb-28 sm:pb-24")}>
+    <div className={cn("mt-4 max-w-3xl lg:grid lg:max-w-6xl lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-x-8", shortlist.length > 0 && "pb-28 sm:pb-24")}>
+      <div className="min-w-0 lg:col-start-2 lg:row-start-1">
       {writeError && <p role="alert" className="mb-3 text-sm text-bad-text">{writeError}</p>}
       {/* Keep recovery mounted when the last Skip refreshes to an empty inbox. */}
       <div hidden={inbox.length === 0}>
@@ -593,7 +627,15 @@ export function InboxTriage({
               ? (sortMode === "newest" ? t("Fresh — worth a look") : t("Best fits"))
               : t("All roles")}
         </p>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-x-3">
+          <div role="group" aria-label={t("Inbox view")} className="flex items-center gap-2 text-xs">
+            {(["list", "focus", "matrix"] as const).map((mode) => (
+              <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setViewPick(mode)} className={cn("inline-flex items-center hover:text-foreground focus-ring max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:justify-center", view === mode ? "font-medium text-foreground" : "text-faint")}>
+                {mode === "list" ? t("List") : mode === "focus" ? t("Focus") : t("Matrix")}
+              </button>
+            ))}
+            <span aria-hidden="true" className="text-border">|</span>
+          </div>
           <div role="group" aria-label={t("Sort inbox")} className="flex items-center gap-2 text-xs">
             <button type="button" aria-pressed={sortMode === "fit"} onClick={() => { setSortMode("fit"); setDefaultSaveFailed(false); }} className={cn("inline-flex items-center hover:text-foreground max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:justify-center", sortMode === "fit" ? "font-medium text-foreground" : "text-faint")}>{t("Best fit")}</button>
             <button type="button" aria-pressed={sortMode === "newest"} onClick={() => { setSortMode("newest"); setDefaultSaveFailed(false); }} className={cn("inline-flex items-center hover:text-foreground max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:justify-center", sortMode === "newest" ? "font-medium text-foreground" : "text-faint")}>{t("Newest")}</button>
@@ -617,6 +659,27 @@ export function InboxTriage({
         </div>
       </div>
 
+      {bands.length > 1 && (
+        <div role="group" aria-label={t("Match band")} className="mt-2 flex flex-wrap gap-1.5">
+          {bands.map(({ band, count }) => (
+            <button
+              key={band}
+              type="button"
+              aria-pressed={bandsOn.has(band)}
+              onClick={() => setBandsOn((set) => { const n = new Set(set); n.has(band) ? n.delete(band) : n.add(band); return n; })}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs transition-colors duration-150 ease-out focus-ring max-sm:min-h-11",
+                bandsOn.has(band) ? "border-brand/40 bg-brand-soft text-foreground" : "border-border text-muted hover:text-foreground",
+              )}
+            >
+              <span aria-hidden className={cn("size-1.5 rounded-full", BAND_DOT[band])} />
+              {bandLabel(band)}
+              <span className="tabular-nums text-muted">{count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* multi-select action bar */}
       {selected.size > 0 && (
         <div className="mt-2 flex items-center gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-sm">
@@ -633,11 +696,114 @@ export function InboxTriage({
         </div>
       )}
 
-      {visible.length > 0 ? (
+      {view === "matrix" ? (() => {
+        const pick = ordered.find((e) => e.job.url === picked);
+        return (
+          <>
+            <InboxMatrix
+              rows={ordered}
+              scoreByUrl={scoreByUrl}
+              targets={triage?.fitTargets ?? null}
+              targetSeniority={targetSeniority}
+              picked={pick ? picked : null}
+              onPick={setPicked}
+              onSkipPile={(jobs) => { const skippable = skippableJobs(jobs, scoreByUrl); skipUrls(skippable, t("Skipped {n}", { n: skippable.length })); }}
+            />
+            {pick && (
+              <ul className="relative mt-3 overflow-hidden rounded-xl border border-border bg-surface/40">
+                <TriageRow
+                  key={pick.job.url}
+                  index={0}
+                  cursor={false}
+                  job={pick.job}
+                  source={pick.source}
+                  age={pick.age}
+                  reason={pick.fit?.reason ?? ""}
+                  seniority={pick.seniority}
+                  eligibility={pick.eligibility}
+                  targetSeniority={targetSeniority}
+                  scored={scoreByUrl.get(pick.job.url)}
+                  postingAge={ages[pick.job.url]}
+                  selected={selected.has(pick.job.url)}
+                  shortlisted={isShortlisted(pick.job.url)}
+                  onToggleSelect={() => toggleSelect(pick.job.url)}
+                  onSave={() => save(pick.job)}
+                  onSkip={() => { skip(pick.job); setPicked(null); }}
+                />
+              </ul>
+            )}
+          </>
+        );
+      })() : view === "focus" && focusRow ? (
+        <div className="mt-3">
+          <p className="mb-2 flex items-center justify-between text-xs text-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className={cn("size-1.5 rounded-full", BAND_DOT[fitBand(focusRow.fit?.score)])} />
+              {bandLabel(fitBand(focusRow.fit?.score))}
+            </span>
+            <span className="tabular-nums">{t("{n} of {total}", { n: focusIndex + 1, total: ordered.length })}</span>
+          </p>
+          <ul className="relative overflow-hidden rounded-xl border border-border bg-surface/40">
+            <AnimatePresence initial={false} mode="popLayout">
+              <TriageRow
+                key={focusRow.job.url}
+                index={focusIndex}
+                cursor={false}
+                job={focusRow.job}
+                source={focusRow.source}
+                age={focusRow.age}
+                reason={focusRow.fit?.reason ?? ""}
+                seniority={focusRow.seniority}
+                eligibility={focusRow.eligibility}
+                targetSeniority={targetSeniority}
+                scored={scoreByUrl.get(focusRow.job.url)}
+                postingAge={ages[focusRow.job.url]}
+                selected={selected.has(focusRow.job.url)}
+                shortlisted={isShortlisted(focusRow.job.url)}
+                onToggleSelect={() => toggleSelect(focusRow.job.url)}
+                onSave={() => save(focusRow.job)}
+                onSkip={() => skip(focusRow.job)}
+                focus
+              />
+            </AnimatePresence>
+          </ul>
+          <div className="mt-3 grid grid-cols-[auto_1fr_1fr_auto] gap-2">
+            <Button variant="ghost" size="icon" onClick={() => focusMove(-1)} disabled={focusIndex === 0} aria-label={t("Previous")}>
+              <ChevronLeft aria-hidden className="size-4" />
+            </Button>
+            <Button variant="secondary" size="lg" onClick={() => { skip(focusRow.job); setCursor(focusIndex); }}>
+              <X aria-hidden className="size-4" /> {t("Skip")}
+            </Button>
+            <Button
+              size="lg"
+              onClick={() => { save(focusRow.job); focusMove(1); }}
+              disabled={isShortlisted(focusRow.job.url) || !canScoreInboxJob(scoreByUrl.get(focusRow.job.url))}
+            >
+              {isShortlisted(focusRow.job.url) ? <BookmarkCheck aria-hidden className="size-4" /> : <Bookmark aria-hidden className="size-4" />}
+              {isShortlisted(focusRow.job.url) ? t("Saved") : t("Save")}
+            </Button>
+            <Button variant="ghost" size="icon" onClick={() => focusMove(1)} disabled={focusIndex >= ordered.length - 1} aria-label={t("Next")}>
+              <ChevronRight aria-hidden className="size-4" />
+            </Button>
+          </div>
+        </div>
+      ) : visible.length > 0 ? (
         // relative: popLayout pins an exiting row absolutely inside this list.
         <ul className="relative mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface/40">
           <AnimatePresence initial={false} mode="popLayout">
-            {visible.map((e, index) => (
+            {visible.flatMap((e, index) => {
+              // Best-fit order runs band by band, so each band opens with a header.
+              const band = fitBand(e.fit?.score);
+              const header = sortMode === "fit" && (index === 0 || fitBand(visible[index - 1].fit?.score) !== band) ? (
+                <motion.li key={`band-${band}`} {...listItem} className="flex items-center justify-between bg-surface-muted/50 px-4 py-1.5">
+                  <span className="inline-flex items-center gap-1.5 eyebrow text-2xs font-semibold text-muted">
+                    <span aria-hidden className={cn("size-1.5 rounded-full", BAND_DOT[band])} />
+                    {bandLabel(band)}
+                  </span>
+                  <span className="text-2xs tabular-nums text-muted">{bands.find((b) => b.band === band)?.count ?? 0}</span>
+                </motion.li>
+              ) : null;
+              const row = (
               <TriageRow
                 key={e.job.url}
                 index={index}
@@ -657,7 +823,9 @@ export function InboxTriage({
                 onSave={() => save(e.job)}
                 onSkip={() => skip(e.job)}
               />
-            ))}
+              );
+              return header ? [header, row] : [row];
+            })}
           </AnimatePresence>
         </ul>
       ) : (
@@ -668,7 +836,7 @@ export function InboxTriage({
       )}
 
       {/* "See all N" — when the batch is capping a larger (optionally filtered) list */}
-      {capped && ordered.length > BATCH && (
+      {view === "list" && capped && ordered.length > BATCH && (
         <Button
           variant="secondary"
           onClick={() => setShowAll(true)}
@@ -684,7 +852,8 @@ export function InboxTriage({
       )}
       </div>
       <LinkedInPaste />
-      <div hidden={inbox.length === 0}>
+      </div>
+      <div hidden={inbox.length === 0} className="lg:sticky lg:top-6 lg:col-start-1 lg:row-start-1 lg:mt-4">
       <FacetChips
         within={within}
         setWithin={setWithin}
@@ -701,7 +870,7 @@ export function InboxTriage({
         resultCount={filtered.length}
         totalCount={enriched.length - hiddenCount}
         anyActive={anyFacet}
-        onClear={() => { setWithin(null); setSources(new Set()); setSeniorities(new Set()); setLocQ(""); setKw(""); }}
+        onClear={() => { setBandsOn(new Set()); setWithin(null); setSources(new Set()); setSeniorities(new Set()); setLocQ(""); setKw(""); }}
       />
       <p className="mt-3 text-xs text-faint">{t("j and k move. s saves. x skips. Shift+X skips the checked rows.")}</p>
       </div>
