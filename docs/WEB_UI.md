@@ -47,7 +47,7 @@ npm run ui -- --no-open
 
 ## Remote access
 
-For your own phone or laptop, prefer `tailscale serve --bg 3000` over `--host`: the socket stays on loopback, and the launcher detects the tailnet name at startup and lets the request guard answer for it. See "Reaching it from your other devices" in `web/README.md`.
+For your own phone or laptop, prefer `tailscale serve --bg 3000` over `--host`: the socket stays on loopback, and with `CAREER_OPS_TAILNET=1` the launcher detects the tailnet name at startup and lets the request guard answer for it, for the Tailscale logins listed in `CAREER_OPS_TAILNET_USERS` only (unset refuses every one). See "Reaching it from your other devices" in `web/README.md`.
 
 ---
 

@@ -4,6 +4,7 @@ import {
   checkRequest,
   parseAllowedHosts,
   parseAllowedOrigins,
+  parseTailnetUsers,
 } from "@/lib/origin-guard.mjs";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { dataRootGate, refusalPage } from "@/lib/data-root-gate.mjs";
@@ -18,6 +19,8 @@ import { dataRootGate, refusalPage } from "@/lib/data-root-gate.mjs";
 // CAREER_OPS_WEB_ALLOWED_HOSTS; unset means loopback only. Hosts a local
 // reverse proxy forwards (CAREER_OPS_PROXY_HOSTS, which server.mjs fills with
 // the tailnet name) pass the same Host filter without touching the bind.
+// A request through Tailscale Serve also needs its Tailscale-User-Login listed
+// in CAREER_OPS_TAILNET_USERS; unset refuses every one.
 //
 // Opt in to extra *origins* the same way with CAREER_OPS_ALLOWED_ORIGINS;
 // unset means none, which is the default and leaves the guard as strict as it
@@ -34,6 +37,10 @@ export function proxy(req: NextRequest) {
       process.env.CAREER_OPS_PROXY_HOSTS,
     ),
     allowedOrigins: parseAllowedOrigins(process.env.CAREER_OPS_ALLOWED_ORIGINS),
+    forwardedFor: req.headers.get("x-forwarded-for"),
+    funnelRequest: req.headers.get("tailscale-funnel-request"),
+    tailnetUser: req.headers.get("tailscale-user-login"),
+    tailnetUsers: parseTailnetUsers(process.env.CAREER_OPS_TAILNET_USERS),
   });
   if (!decision.ok) {
     return NextResponse.json({ error: decision.reason }, { status: decision.status });

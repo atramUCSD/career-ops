@@ -312,11 +312,35 @@ tailscale serve --bg 3000
 Serve terminates HTTPS on `https://<machine>.<tailnet>.ts.net` with a
 certificate it provisions, and proxies to `127.0.0.1:3000` over loopback. The
 socket stays on loopback and `CAREER_OPS_WEB_ALLOWED_HOSTS` stays unset. Serve
-keeps the original `Host` header, so the guard would refuse it; the launcher
-fixes that at startup by asking `tailscale status --json` for this machine's
+keeps the original `Host` header, so the guard would refuse it. With
+`CAREER_OPS_TAILNET=1` set, the launcher fixes that at startup by asking `tailscale status --json` for this machine's
 MagicDNS name and passing it to the guard alone in `CAREER_OPS_PROXY_HOSTS`. The
 startup line says `also answering as <name>` when it found one. If Tailscale is
 installed or logged in after the dashboard starts, restart the dashboard.
+
+Admitting the name does not admit everyone who can reach it. Serve shares the
+loopback socket with every local client, so the guard asks Serve who is calling:
+`CAREER_OPS_TAILNET_USERS` is a comma- or space-separated list of Tailscale
+logins, spelled as `tailscale whois <peer-ip>` prints `LoginName`, and only those
+get in. **Unset or blank, every request through Serve gets `403`**, whatever
+admitted its host. It can live in `web/.env.local` or in the environment.
+
+```bash
+CAREER_OPS_TAILNET_USERS="you@github, friend@example.com"
+```
+
+- A user on a node shared in from another tailnet is listed by their own login.
+- Tagged devices and Funnel requests carry no login and are always refused.
+- The login comes from the `Tailscale-User-Login` header, which Serve deletes
+  from the client's request and sets from its own lookup of the peer's address.
+  A request counts as Serve's by its `.ts.net` `Host`, a Tailscale address in
+  `X-Forwarded-For` (which Serve also overwrites) or `Tailscale-Funnel-Request`,
+  so a peer that sends `Host: localhost` through Serve is caught too.
+- That only holds while the socket is on loopback. With
+  `CAREER_OPS_WEB_ALLOWED_HOSTS` widening the bind, a peer that connects to the
+  port directly can forge all of these headers.
+- Logins are compared case-insensitively. A login with non-ASCII characters
+  arrives RFC 2047-encoded (`=?utf-8?q?...?=`); list it in that form.
 
 `CAREER_OPS_PROXY_HOSTS` can also be set by hand, to name hosts another reverse
 proxy on this machine forwards with their own `Host`. Any value you set,
@@ -326,7 +350,8 @@ socket.
 
 Only devices in your tailnet can resolve and reach that name. Do not use
 `tailscale funnel` for the dashboard: Funnel publishes the same name to the
-whole internet, and the guard cannot tell those visitors from yours.
+whole internet. The guard refuses Funnel requests because they carry no login,
+but nothing should rest on that alone.
 
 Naming only loopback (`localhost`, `127.0.0.1`, `::1`) is not an opt-in and
 changes nothing — the guard already answers for those, so widening the socket

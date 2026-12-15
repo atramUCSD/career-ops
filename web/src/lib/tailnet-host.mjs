@@ -5,7 +5,9 @@
 // (ipn/ipnlocal/serve.go: `r.Out.Host = r.In.Host`). The loopback bind already
 // admits the proxy's connection; only the Host filter in origin-guard.mjs would
 // refuse it. server.mjs puts this name in CAREER_OPS_PROXY_HOSTS so the filter
-// accepts it with no setup and no change to the bind.
+// accepts it with no change to the bind. That admits the name, not the caller:
+// origin-guard.mjs still refuses any Serve request whose Tailscale-User-Login is
+// not in CAREER_OPS_TAILNET_USERS, so with that unset detection grants nothing.
 //
 // Read at startup rather than configured, because the name changes when the
 // machine is renamed or moves tailnet, and a stale configured name fails as a
