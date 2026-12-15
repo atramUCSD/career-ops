@@ -1109,7 +1109,7 @@ export type TriageProfile = {
  *  profile yields no warnings (inbox fit reports profile errors already). */
 export function readTriageProfile(): TriageProfile {
   try {
-    const parsed = yaml.load(fs.readFileSync(getProfilePath(careerOpsRoot()), "utf8"));
+    const parsed = yaml.load(fs.readFileSync(getProfilePath(userRoot()), "utf8"));
     return {
       authorizedRegions: profileAuthorizedRegions(parsed),
       targetSeniority: profileTargetSeniority(parsed),
