@@ -311,12 +311,13 @@ export function FollowupsView() {
         <div>
           <h1 className="font-display text-2xl tracking-tight text-landing">{t("Follow-ups")}</h1>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
+          {entries.length > 0 && (
           <p className="mt-2 max-w-3xl text-xs leading-relaxed text-faint">
             {rich(t("Use <b>Log</b> after you actually send an email, LinkedIn message, or call. The count and next date update automatically; status changes recalculate urgency, while <next>Next date</next> lets you pin a custom reminder."), {
               b: (c) => <span className="font-medium text-muted">{c}</span>,
               next: (c) => <span className="font-medium text-muted">{c}</span>,
             })}
-          </p>
+          </p>)}
         </div>
         <div className="relative w-full sm:w-56">
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
@@ -344,7 +345,7 @@ export function FollowupsView() {
       )}
 
       {/* urgency filter */}
-      <div role="group" aria-label={t("Filter by urgency")} className="flex flex-nowrap gap-1 overflow-x-auto border-b border-border max-sm:scroll-px-4 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)]">
+      <div role="group" aria-label={t("Filter by urgency")} className="flex flex-nowrap gap-1 overflow-x-auto [scrollbar-width:none] border-b border-border max-sm:scroll-px-4 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)]">
         {URGENCY_TABS.map((u) => {
           const count = u === "ALL" ? entries.length : entries.filter((e) => e.urgency.toUpperCase() === u).length;
           return (
