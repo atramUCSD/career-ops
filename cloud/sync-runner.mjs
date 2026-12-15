@@ -6,9 +6,9 @@
 //
 //   node --env-file=.env cloud/sync-runner.mjs --once
 //
-// CAREER_OPS_CLOUD_URL points it at another site, e.g. http://127.0.0.1:8788 under
-// a local server (from cloud/, with LOCAL_DEV_IDENTITY in .dev.vars and any non-empty
-// CF_ACCESS_CLIENT_ID/SECRET for the runner). pages dev does not pick up the D1
+// CAREER_OPS_CLOUD_URL points it at another site (https, or http only to loopback),
+// e.g. http://127.0.0.1:8788 under a local server (from cloud/, with LOCAL_DEV_IDENTITY
+// in .dev.vars and any non-empty CF_ACCESS_CLIENT_ID/SECRET for the runner). pages dev does not pick up the D1
 // binding from wrangler.toml, so it is passed explicitly:
 //   npx wrangler d1 execute <database_name> --local --persist-to .wrangler/state --file schema.sql
 //   npx wrangler pages dev public --d1 DB=<database_id> --port 8788 --persist-to .wrangler/state
@@ -20,6 +20,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +47,18 @@ const STATES_FILE = path.join(REPO, 'templates/states.yml');
 // IDs, because this repo is public. Resolved per request so --help and imports work
 // on a checkout that has no wrangler.toml.
 export function siteUrl(env = process.env, tomlFile = path.join(REPO, 'cloud/wrangler.toml')) {
-  if (env.CAREER_OPS_CLOUD_URL) return env.CAREER_OPS_CLOUD_URL;
-  const m = readIf(tomlFile).match(/^SITE_URL\s*=\s*"([^"]+)"/m);
-  if (m) return m[1];
-  throw new Error('No site URL: set CAREER_OPS_CLOUD_URL or SITE_URL in cloud/wrangler.toml (see wrangler.example.toml)');
+  const raw = env.CAREER_OPS_CLOUD_URL || readIf(tomlFile).match(/^SITE_URL\s*=\s*"([^"]+)"/m)?.[1];
+  if (!raw) throw new Error('No site URL: set CAREER_OPS_CLOUD_URL or SITE_URL in cloud/wrangler.toml (see wrangler.example.toml)');
+  // Every request carries the Access service token and a push carries the whole copy, so
+  // cleartext is allowed only to a local `pages dev`. WHATWG URL has already folded 127.1,
+  // 0x7f000001 and LOCALHOST; the isIPv4 gate keeps 127.0.0.1.evil.example out.
+  const url = URL.parse(raw);
+  const loopback = (h) => h === 'localhost' || h === '[::1]' || (net.isIPv4(h) && h.startsWith('127.'));
+  if (url?.protocol !== 'https:' && !(url?.protocol === 'http:' && loopback(url.hostname))) {
+    // Scheme and host only: userinfo in a pasted URL must not reach the runner's log.
+    throw new Error(`Refusing site URL ${url ? `${url.protocol}//${url.host}` : '(not a URL)'}: use https://, or http:// only to localhost, 127.x or [::1]`);
+  }
+  return raw;
 }
 // D1 caps one value at 2 MB, and the snapshot is one value. At ~0.6 MB gzipped for
 // 8k postings that is ~26k rows of headroom.
