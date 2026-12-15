@@ -38,6 +38,24 @@
 //     Host. It reaches this filter only, never the bind: the proxy connects over
 //     loopback, so widening the socket for it would expose the port for nothing.
 //
+// Tailnet identity: Tailscale Serve connects to the same loopback socket every
+// local client uses, so neither the bind nor the Host filter can tell a tailnet
+// peer from this machine, and without more every device that can reach the
+// Serve name gets the whole dashboard. A request that came through Serve
+// (fromTailscale) therefore passes only when its Tailscale-User-Login is listed
+// in CAREER_OPS_TAILNET_USERS. An empty list refuses them all, so that one
+// variable is the opt-in. The header can be trusted because Serve deletes
+// client copies and sets it from WhoIs on the peer's address
+// (ipn/ipnlocal/serve.go addTailscaleIdentityHeaders). Tagged devices and Funnel
+// get no login and are refused. Host alone cannot mark a Serve request: over
+// TLS, Serve chooses its handler by SNI and forwards the client's Host
+// unchanged, so a peer can send `Host: localhost`. The two headers Serve always
+// writes itself close that: X-Forwarded-For is the peer's address (Rewrite
+// drops the client's), and Funnel requests carry Tailscale-Funnel-Request. All
+// of this holds only while the socket is loopback. A peer that connects to a
+// widened bind directly forges every header, and so it adds nothing to the F2
+// exposure below.
+//
 // Nothing here closes F2, and nothing here can: Host is chosen by the client,
 // so a direct LAN request spelling `Host: localhost` satisfies the filter above.
 // Only the interface the server listens on decides who can open the connection
@@ -147,6 +165,55 @@ export function parseAllowedHosts(...envValues) {
   return out;
 }
 
+/**
+ * Parse CAREER_OPS_TAILNET_USERS ("me@github, friend@example.com") into a Set
+ * of lowercased logins. Unset or blank means an empty Set, which refuses every
+ * request through Tailscale. A non-ASCII login arrives RFC 2047 Q-encoded and is
+ * not decoded here, so list it in its encoded form.
+ *
+ * @param {string | undefined} envValue
+ * @returns {Set<string>}
+ */
+export function parseTailnetUsers(envValue) {
+  const out = new Set();
+  if (!envValue) return out;
+  for (const token of String(envValue).split(/[\s,]+/)) {
+    if (token) out.add(token.toLowerCase());
+  }
+  return out;
+}
+
+/**
+ * 100.64.0.0/10 or fd7a:115c:a1e0::/48, Tailscale's address ranges.
+ *
+ * @param {string} addr
+ * @returns {boolean}
+ */
+function isTailscaleAddress(addr) {
+  const a = addr.trim().toLowerCase().replace(/^::ffff:/, "");
+  const v4 = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(a);
+  if (v4) return Number(v4[1]) >= 64 && Number(v4[1]) <= 127;
+  return a.startsWith("fd7a:115c:a1e0:");
+}
+
+/**
+ * True when Tailscale Serve or Funnel forwarded this request. See the header
+ * for why Host alone is not enough.
+ *
+ * @param {object} req
+ * @param {string|null} req.host
+ * @param {string|null} [req.forwardedFor]   X-Forwarded-For
+ * @param {string|null} [req.funnelRequest]  Tailscale-Funnel-Request
+ * @returns {boolean}
+ */
+export function fromTailscale({ host, forwardedFor, funnelRequest }) {
+  if (/\.ts\.net\.?$/.test(normalizeHost(host))) return true;
+  if (funnelRequest) return true;
+  // ponytail: a non-Tailscale reverse proxy that forwards a CGNAT (100.64/10)
+  // client is treated as Tailscale too, and refused without a listed login.
+  return String(forwardedFor ?? "").split(",").some(isTailscaleAddress);
+}
+
 /** @param {string} reason */
 function block(reason) {
   return { ok: false, status: 403, reason };
@@ -160,9 +227,23 @@ function block(reason) {
  * @param {string|null} req.host          Host header
  * @param {Set<string>} req.allowedHosts  extra non-loopback hosts opted in
  * @param {Set<string>} [req.allowedOrigins] extra origins allowed to call the API
+ * @param {string|null} [req.forwardedFor]   X-Forwarded-For header, if any
+ * @param {string|null} [req.funnelRequest]  Tailscale-Funnel-Request header, if any
+ * @param {string|null} [req.tailnetUser]    Tailscale-User-Login header, if any
+ * @param {Set<string>} [req.tailnetUsers]   logins allowed through Tailscale
  * @returns {{ok: true} | {ok: false, status: number, reason: string}}
  */
-export function checkRequest({ secFetchSite, origin, host, allowedHosts, allowedOrigins }) {
+export function checkRequest({
+  secFetchSite,
+  origin,
+  host,
+  allowedHosts,
+  allowedOrigins,
+  forwardedFor,
+  funnelRequest,
+  tailnetUser,
+  tailnetUsers,
+}) {
   // Host filter (see header — NOT the LAN control): loopback, or an opted-in
   // host. A direct client picks its own Host, so this cannot be what closes F2.
   const normalizedHost = normalizeHost(host);
@@ -172,6 +253,23 @@ export function checkRequest({ secFetchSite, origin, host, allowedHosts, allowed
     return block(
       "this host is not allowed; the dashboard serves loopback only unless CAREER_OPS_WEB_ALLOWED_HOSTS or CAREER_OPS_PROXY_HOSTS opts it in",
     );
+  }
+
+  // Tailnet identity (see header): after the Host filter, so a login never
+  // admits a host nobody opted in, and before the origin layer, so an
+  // allowlisted origin cannot skip it.
+  if (fromTailscale({ host, forwardedFor, funnelRequest })) {
+    if (!tailnetUsers || tailnetUsers.size === 0) {
+      return block(
+        "tailnet access is off: set CAREER_OPS_TAILNET_USERS to the Tailscale logins allowed to use the dashboard",
+      );
+    }
+    const login = String(tailnetUser ?? "").trim().toLowerCase();
+    if (!tailnetUsers.has(login)) {
+      return block(
+        `Tailscale login ${login || "(none: tagged device or Funnel)"} is not in CAREER_OPS_TAILNET_USERS`,
+      );
+    }
   }
 
   // Origin layer (F1), allowlist: an explicitly named origin passes before

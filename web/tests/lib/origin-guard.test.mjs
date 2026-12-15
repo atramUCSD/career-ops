@@ -8,6 +8,8 @@ import {
   isLoopbackHost,
   parseAllowedHosts,
   parseAllowedOrigins,
+  parseTailnetUsers,
+  fromTailscale,
   normalizeOrigin,
   checkRequest,
 } from "../../src/lib/origin-guard.mjs";
@@ -65,20 +67,145 @@ test("parseAllowedHosts unions several env values and skips unset ones", () => {
   assert.deepEqual([...hosts].sort(), ["dev-box.local", "pc.tail1234.ts.net"]);
 });
 
-test("a proxy host passes the Host filter that proxy.ts builds from both vars", () => {
-  // Tailscale Serve: Host is the tailnet name, the page is same-origin.
-  const d = checkRequest({
+test("a tailnet name in CAREER_OPS_PROXY_HOSTS still needs a listed login", () => {
+  // Tailscale Serve: Host is the tailnet name, the page is same-origin. Passing
+  // the Host filter used to be all it took, for every device that could reach it.
+  const req = {
     secFetchSite: "same-origin",
     origin: "https://pc.tail1234.ts.net",
     host: "pc.tail1234.ts.net",
     allowedHosts: parseAllowedHosts(undefined, "pc.tail1234.ts.net"),
-  });
-  assert.equal(d.ok, true);
+    tailnetUsers: parseTailnetUsers("me@github"),
+  };
+  assert.equal(checkRequest(req).ok, false);
+  assert.equal(checkRequest({ ...req, tailnetUser: "me@github" }).ok, true);
 });
 
-test("proxy.ts feeds CAREER_OPS_PROXY_HOSTS to the Host filter", () => {
+test("proxy.ts feeds the proxy hosts and the Tailscale identity to the guard", () => {
   const source = readFileSync(join(WEB_ROOT, "src", "proxy.ts"), "utf8");
   assert.match(source, /process\.env\.CAREER_OPS_PROXY_HOSTS/);
+  assert.match(source, /process\.env\.CAREER_OPS_TAILNET_USERS/);
+  assert.match(source, /"tailscale-user-login"/);
+  assert.match(source, /"x-forwarded-for"/);
+  assert.match(source, /"tailscale-funnel-request"/);
+});
+
+// --- tailnet identity (CAREER_OPS_TAILNET_USERS) --------------------------
+
+const TAILNET = "pc.tail1234.ts.net";
+const viaServe = (extra = {}) => ({
+  secFetchSite: "same-origin",
+  origin: `https://${TAILNET}`,
+  host: TAILNET,
+  allowedHosts: parseAllowedHosts(undefined, TAILNET),
+  forwardedFor: "100.101.102.103",
+  tailnetUsers: parseTailnetUsers("me@github, friend@example.com"),
+  ...extra,
+});
+
+test("a tailnet request with no Tailscale-User-Login is refused", () => {
+  // Also what a tagged device or a Funnel visitor looks like: Serve sets no login.
+  const d = checkRequest(viaServe());
+  assert.equal(d.ok, false);
+  assert.equal(d.status, 403);
+});
+
+test("a tailnet request from a listed login passes, case-insensitively", () => {
+  assert.equal(checkRequest(viaServe({ tailnetUser: "Me@GitHub" })).ok, true);
+  assert.equal(checkRequest(viaServe({ tailnetUser: "friend@example.com" })).ok, true);
+});
+
+test("a tailnet request from a login that is not listed is refused", () => {
+  const d = checkRequest(viaServe({ tailnetUser: "stranger@github" }));
+  assert.equal(d.ok, false);
+  assert.match(d.reason, /stranger@github/);
+});
+
+test("no users listed means no tailnet access, whatever the header says", () => {
+  for (const tailnetUsers of [undefined, parseTailnetUsers(undefined), parseTailnetUsers(" , ")]) {
+    const d = checkRequest(viaServe({ tailnetUser: "Me@GitHub", tailnetUsers }));
+    assert.equal(d.ok, false);
+    assert.match(d.reason, /CAREER_OPS_TAILNET_USERS/);
+  }
+});
+
+test("a listed login does not admit a tailnet host nobody opted in", () => {
+  const d = checkRequest(
+    viaServe({ host: "other.tail1234.ts.net", origin: null, tailnetUser: "Me@GitHub" }),
+  );
+  assert.equal(d.ok, false);
+  assert.match(d.reason, /host is not allowed/);
+});
+
+test("a listed login does not lift the origin layer", () => {
+  const d = checkRequest(
+    viaServe({ secFetchSite: "cross-site", origin: "https://evil.example", tailnetUser: "Me@GitHub" }),
+  );
+  assert.equal(d.ok, false);
+});
+
+test("an allowlisted origin does not skip the identity check", () => {
+  const d = checkRequest(
+    viaServe({
+      secFetchSite: "cross-site",
+      origin: "chrome-extension://abcdef",
+      allowedOrigins: parseAllowedOrigins("chrome-extension://abcdef"),
+    }),
+  );
+  assert.equal(d.ok, false);
+});
+
+test("a peer spelling Host: localhost through Serve is still asked who it is", () => {
+  // Serve picks its handler by TLS SNI and forwards the client's Host as is, so
+  // a peer can reach the loopback socket claiming to be localhost. Serve's own
+  // X-Forwarded-For (its peer address) and Funnel marker give it away.
+  const spoof = { secFetchSite: null, origin: null, host: "localhost", allowedHosts: parseAllowedHosts("") };
+  const users = parseTailnetUsers("me@github");
+  assert.equal(checkRequest({ ...spoof, forwardedFor: "100.64.0.7", tailnetUsers: users }).ok, false);
+  assert.equal(checkRequest({ ...spoof, forwardedFor: "fd7a:115c:a1e0::1234", tailnetUsers: users }).ok, false);
+  assert.equal(
+    checkRequest({ ...spoof, forwardedFor: "203.0.113.9", funnelRequest: "?1", tailnetUsers: users }).ok,
+    false,
+  );
+  assert.equal(
+    checkRequest({ ...spoof, forwardedFor: "100.64.0.7", tailnetUser: "Me@GitHub", tailnetUsers: users }).ok,
+    true,
+  );
+});
+
+test("local and opted-in LAN traffic needs no Tailscale identity", () => {
+  // Next fills X-Forwarded-For from the socket, which is loopback for every local client.
+  for (const forwardedFor of [undefined, null, "127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+    const d = checkRequest({ secFetchSite: "same-origin", origin: null, host: "localhost:3000", allowedHosts: parseAllowedHosts(""), forwardedFor });
+    assert.equal(d.ok, true, String(forwardedFor));
+  }
+  const lan = checkRequest({
+    secFetchSite: "same-origin",
+    origin: "http://192.168.1.50:3000",
+    host: "192.168.1.50:3000",
+    allowedHosts: parseAllowedHosts("192.168.1.50"),
+    forwardedFor: "192.168.1.20",
+  });
+  assert.equal(lan.ok, true);
+});
+
+test("fromTailscale reads the ts.net Host, Tailscale address ranges and the Funnel marker", () => {
+  assert.equal(fromTailscale({ host: "PC.Tail1234.ts.net:443" }), true);
+  assert.equal(fromTailscale({ host: "pc.tail1234.ts.net." }), true);
+  assert.equal(fromTailscale({ host: "localhost", forwardedFor: "100.127.255.255" }), true);
+  assert.equal(fromTailscale({ host: "localhost", forwardedFor: "::ffff:100.64.0.1" }), true);
+  assert.equal(fromTailscale({ host: "localhost", funnelRequest: "?1" }), true);
+  // 100.63/100.128 sit just outside 100.64.0.0/10.
+  assert.equal(fromTailscale({ host: "localhost", forwardedFor: "100.63.0.1" }), false);
+  assert.equal(fromTailscale({ host: "localhost", forwardedFor: "100.128.0.1" }), false);
+  assert.equal(fromTailscale({ host: "notts.net", forwardedFor: "10.0.0.4" }), false);
+});
+
+test("parseTailnetUsers splits on comma and whitespace and lowercases", () => {
+  const users = parseTailnetUsers("ME@github,  friend@Example.com\nx@y");
+  assert.deepEqual([...users].sort(), ["friend@example.com", "me@github", "x@y"]);
+  assert.equal(parseTailnetUsers(undefined).size, 0);
+  assert.equal(parseTailnetUsers("").size, 0);
 });
 
 // The bind decision that reads this module's parseAllowedHosts lives in

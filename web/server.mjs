@@ -71,14 +71,19 @@ if (plan.hostFlagSupplied) {
   console.error(`career-ops web: binding ${plan.bindHost} — loopback only.`);
 }
 
-// Host filter only: planNextRun above never sees this variable. Any value set
-// by the caller, empty included, replaces detection, which is the off switch.
-if (process.env.CAREER_OPS_PROXY_HOSTS === undefined) {
+// Host filter only: planNextRun above never sees this variable. Detection is
+// opt-in (CAREER_OPS_TAILNET=1), and any CAREER_OPS_PROXY_HOSTS the caller sets,
+// empty included, replaces it.
+if (process.env.CAREER_OPS_TAILNET === "1" && !process.env.CAREER_OPS_TAILNET_USERS?.trim()) {
+  console.error("career-ops web: CAREER_OPS_TAILNET=1 but CAREER_OPS_TAILNET_USERS is empty, so every Tailscale request is refused.");
+}
+if (process.env.CAREER_OPS_PROXY_HOSTS === undefined && process.env.CAREER_OPS_TAILNET === "1") {
   const tailnet = tailnetHost();
   if (tailnet) {
     process.env.CAREER_OPS_PROXY_HOSTS = tailnet;
     console.error(
-      `career-ops web: also answering as ${tailnet} for Tailscale Serve (\`tailscale serve --bg 3000\`); bind unchanged.`,
+      `career-ops web: also answering as ${tailnet} for Tailscale Serve (\`tailscale serve --bg 3000\`), ` +
+        `only for logins in CAREER_OPS_TAILNET_USERS; bind unchanged.`,
     );
   }
 }
