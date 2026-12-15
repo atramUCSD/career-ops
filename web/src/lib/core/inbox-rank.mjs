@@ -282,3 +282,7 @@ function payClause(pay, targets) {
   if (money.amount < targets.payFloor) return null;
   return { points: 1, text: "pay above your floor" };
 }
+
+// The inbox matrix view (web/src/lib/inbox-matrix.mjs) grades each criterion
+// on its own from these same rules, so it cannot drift from fit.
+export { locationClauses, parseMoney, titleClause, currencyCode };

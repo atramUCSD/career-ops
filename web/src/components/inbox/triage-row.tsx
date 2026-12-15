@@ -53,6 +53,7 @@ export function TriageRow({
   onToggleSelect,
   onSave,
   onSkip,
+  focus = false,
 }: {
   ref?: React.Ref<HTMLLIElement>;
   index: number;
@@ -72,6 +73,8 @@ export function TriageRow({
   onToggleSelect: () => void;
   onSave: () => void;
   onSkip: () => void;
+  /** Focus view: the page's own Skip/Save buttons act on the row, so it drops its checkbox and buttons and wraps its text. */
+  focus?: boolean;
 }) {
   const t = useT();
   const ago = agoLabel(t, age);
@@ -101,10 +104,11 @@ export function TriageRow({
         "flex items-center gap-2.5 px-3 py-2.5 transition-colors duration-150 ease-out sm:gap-3 sm:px-4",
         selected ? "bg-brand-soft/50" : "hover:bg-surface-hover",
         cursor && "ring-2 ring-inset ring-brand",
+        focus && "py-4 [&_*]:whitespace-normal",
       )}
     >
       {/* multi-select — power-user batch to shortlist */}
-      <label className="-m-2 grid shrink-0 place-items-center p-2 max-sm:min-h-11 max-sm:min-w-11">
+      {!focus && <label className="-m-2 grid shrink-0 place-items-center p-2 max-sm:min-h-11 max-sm:min-w-11">
         <input
           type="checkbox"
           checked={selected}
@@ -112,7 +116,7 @@ export function TriageRow({
           aria-label={t("Select {company} {role}", { company: job.company, role: job.role })}
           className="size-4 accent-brand focus-ring"
         />
-      </label>
+      </label>}
 
       <CompanyLogo name={job.company} size={20} />
 
@@ -199,7 +203,7 @@ export function TriageRow({
             <span className="text-brand-text">{t("Report")}</span>
           )}
         </Link>
-      ) : (
+      ) : focus ? null : (
         <div className="flex shrink-0 items-center gap-1">
           <Button
             variant="ghost"
