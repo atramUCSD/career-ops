@@ -194,11 +194,12 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
             )}
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
-            <Link href="/explore" className={cn(HERO_LINK, "bg-brand text-brand-foreground hover:bg-brand-200")}>
-              {t("Find new roles")} <ArrowRight aria-hidden className="size-4" />
+            {/* The daily loop is inbox, then packets. Explore is stashed (nav-items.ts) and stays in the command palette. */}
+            <Link href="/pipeline" className={cn(HERO_LINK, "bg-brand text-brand-foreground hover:bg-brand-200")}>
+              {t("Triage inbox")} <ArrowRight aria-hidden className="size-4" />
             </Link>
-            <Link href="/pipeline" className={cn(HERO_LINK, "border border-border text-foreground hover:border-brand/40 hover:text-brand-text")}>
-              {t("Open pipeline")}
+            <Link href="/review" className={cn(HERO_LINK, "border border-border text-foreground hover:border-brand/40 hover:text-brand-text")}>
+              {t("Review packets")}
             </Link>
             {alerts && (
               <button type="button" onClick={() => setShowPreview(true)} className={cn(HERO_LINK, "px-4 text-muted hover:text-foreground")}>
@@ -212,9 +213,9 @@ export function TodayDashboard({ applications, inBetween, home }: { applications
           <div className="glass relative mt-8 grid divide-y divide-border overflow-hidden rounded-2xl sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             {[
               { href: "/followups", Icon: Bell, value: loaded ? <CountUp value={due} /> : "–", label: t("Follow-ups due"), hint: overdue ? t("{n} overdue", { n: overdue }) : t("A nudge beats silence") },
-              { href: "/pipeline", Icon: CircleHelp, value: <CountUp value={awaiting.length} />, label: t("Awaiting your decision"), hint: t("Scored: apply or skip") },
+              { href: "/pipeline?tab=evaluated", Icon: CircleHelp, value: <CountUp value={awaiting.length} />, label: t("Awaiting your decision"), hint: t("Scored: apply or skip") },
               {
-                href: "/explore?view=fresh",
+                href: "/pipeline",
                 Icon: Sparkles,
                 value: fresh === null ? "–" : <CountUp value={fresh} />,
                 label: t("New since last digest"),
