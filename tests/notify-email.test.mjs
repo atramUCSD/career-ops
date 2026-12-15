@@ -346,3 +346,35 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
     : fail('the skills section rendered wrongly');
   rmSync(root, { recursive: true, force: true });
 }
+
+// ── inbox age-out notice ──
+{
+  const { expiringSoon, prunedSince } = await import('../notify-email.mjs');
+  const { prunedLogLines, PRUNED_LOG_HEADER } = await import('../prune-pipeline.mjs');
+  const { normalizeUrlForDedup } = await import('../scan.mjs');
+  const row = (u, cb) => ({ u, c: 'Acme', t: 'Designer', cb, cbBand: 'strong', seg: 'Remote', age: 1 });
+  const seen = new Map([
+    [normalizeUrlForDedup('https://x.test/1'), '2026-12-02'], // 13 days: 1 day left
+    [normalizeUrlForDedup('https://x.test/2'), '2026-12-10'], // 5 days: not yet
+    [normalizeUrlForDedup('https://x.test/3'), '2026-12-03'], // shortlisted
+    [normalizeUrlForDedup('https://x.test/4'), '2026-12-01'], // below the match floor
+  ]);
+  const soon = expiringSoon([row('https://x.test/1', 60), row('https://x.test/2', 60), row('https://x.test/3', 60), row('https://x.test/4', 10)], seen, '2026-12-15',
+    { maxAge: 14, warn: 3, min: 42, keep: new Set([normalizeUrlForDedup('https://x.test/3')]) });
+  soon.length === 1 && soon[0].u === 'https://x.test/1' && soon[0].left === 1
+    ? pass('the digest warns about a match the age-out drops within the window, not a shortlisted or low one')
+    : fail(`expiringSoon picked ${JSON.stringify(soon.map((r) => [r.u, r.left]))}`);
+
+  const pipelineText = '## Pending\n- [ ] https://x.test/9 | Acme | Staff Designer | Remote | posted: 2026-11-01\n';
+  const lines = prunedLogLines(pipelineText, [{ url: 'https://x.test/9', kind: 'aged', reason: 'aged out (found 2026-11-01, 44 days > 14)' }], '2026-12-15T15:00:00.000Z');
+  const log = [PRUNED_LOG_HEADER, 'old\taged\thttps://x.test/0\tOld\tRole\tr', ...lines].join('\n');
+  const since = prunedSince(log.replace('old', '2026-12-14T00:00:00.000Z'), '2026-12-14T12:00:00.000Z');
+  since.length === 1 && since[0].company === 'Acme' && since[0].role === 'Staff Designer' && since[0].kind === 'aged'
+    ? pass('the pruned log carries company, role and reason, and the digest reads only entries after the last alert')
+    : fail(`prunedSince read ${JSON.stringify(since)}`);
+
+  const body = composeBody({ fresh: [], upgraded: [], cfg: DEFAULTS, date: '2026-12-15', model: { rows: [], expired: { count: 0 } }, expiring: soon, pruned: since });
+  /Leaves your inbox within 3 days — 1/.test(body) && /Left your inbox since the last alert — 1/.test(body) && body.includes('Staff Designer')
+    ? pass('the mail shows both age-out sections')
+    : fail('age-out sections missing from the mail');
+}

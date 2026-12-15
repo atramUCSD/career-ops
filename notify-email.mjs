@@ -46,6 +46,8 @@ import { getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { canonicalize, extractSkills, JS_NOTICE } from './skill-extract.mjs';
 import { knownSkillsText } from './upskill.mjs';
+import { parseShortlist, readFirstSeen } from './prune-pipeline.mjs';
+import { normalizeUrlForDedup } from './scan.mjs';
 
 // The scheduled path (scripts/alert.cmd under Task Scheduler) runs with a
 // minimal environment and sources nothing, so without this the three GMAIL_*
@@ -83,6 +85,10 @@ export const DEFAULTS = {
   // and the shared vocabulary (skill-extract.mjs), which is software-heavy and
   // so misses most of a designer's or a firmware engineer's words.
   skill_terms: [],
+  // The inbox age-out (runner.mjs INBOX_MAX_AGE_DAYS, prune-pipeline --max-age)
+  // and how many days ahead the digest warns about a match it will drop.
+  inbox_max_age_days: 14,
+  expiring_warn_days: 3,
 };
 
 export function loadConfig(root = ROOT) {
@@ -186,6 +192,50 @@ function rowsTable(rows, max) {
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">
 <tr><th style="${head}">Match</th><th style="${head}">Company &amp; role</th><th style="${head}">Where / age</th></tr>
 ${body}${more}</table>`;
+}
+
+/**
+ * Matches the inbox age-out will drop within `warn` days: at or above
+ * `min`, not shortlisted (the prune spares those), oldest first.
+ * `firstSeen` is prune-pipeline's own index, so the warning and the prune
+ * agree on each posting's age.
+ */
+export function expiringSoon(rows, firstSeen, today, { maxAge = 14, warn = 3, min = 0, keep = new Set() } = {}) {
+  const day = Date.parse(today);
+  const out = [];
+  for (const r of rows) {
+    if (!(r.cb >= min)) continue;
+    const key = normalizeUrlForDedup(r.u);
+    if (keep.has(key)) continue;
+    const found = firstSeen.get(key);
+    if (!found) continue;
+    const age = Math.round((day - Date.parse(found)) / 86_400_000);
+    const left = maxAge - age;
+    if (left >= 0 && left < warn) out.push({ ...r, left });
+  }
+  return out.sort((a, b) => a.left - b.left || b.cb - a.cb);
+}
+
+/** Entries data/pruned-log.tsv recorded after `since` (an ISO timestamp; '' = all). */
+export function prunedSince(text, since = '') {
+  return String(text ?? '').split('\n').slice(1).filter(Boolean).map((line) => {
+    const [at, kind, url, company, role, reason] = line.split('\t');
+    return { at, kind, url, company, role, reason };
+  }).filter((e) => e.url && (!since || e.at > since));
+}
+
+function prunedSection(pruned, max, h) {
+  const counts = {};
+  for (const e of pruned) counts[e.kind] = (counts[e.kind] || 0) + 1;
+  const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
+  const rows = pruned.slice(0, max).map(e => `<tr>
+  <td style="${cell}"><a href="${esc(e.url)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(e.company || e.url)}</a><br><span style="color:#74898f;font-size:12.5px">${esc(e.role || '')}</span></td>
+  <td style="${cell};color:#74898f;font-size:12.5px">${esc(e.reason || e.kind)}</td>
+</tr>`).join('');
+  const more = pruned.length > max ? `<tr><td colspan="2" style="${cell};color:#74898f;font-size:12.5px">+ ${pruned.length - max} more in data/pruned-log.tsv</td></tr>` : '';
+  return h(`Left your inbox since the last alert — ${pruned.length}`)
+    + `<p style="margin:0 0 6px;font-size:13px;color:#74898f">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>`
+    + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${rows}${more}</table>`;
 }
 
 /**
@@ -316,7 +366,7 @@ function skillsSection({ found, read, top }, weekStart, h) {
   ].join('\n');
 }
 
-export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null }) {
+export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [] }) {
   const wrap = s => `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;background:#ffffff;padding:4px">${s}</div>`;
   const h = t => `<h2 style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#4a6068;margin:22px 0 8px">${t}</h2>`;
   const app = cfg.dashboard_url ? path => cfg.dashboard_url.replace(/\/+$/, '') + path : null;
@@ -342,6 +392,12 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     ].filter(Boolean);
     out.push(`<p style="margin:10px 0 0;font-size:13.5px">${acts.join(' · ')}</p>`);
   }
+  if (expiring.length) {
+    out.push(h(`Leaves your inbox within ${cfg.expiring_warn_days} days — ${expiring.length}`));
+    out.push(`<p style="margin:0 0 6px;font-size:13px;color:#74898f">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
+    out.push(rowsTable(expiring, cfg.max_rows));
+  }
+  if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h));
   // After the run's own news, so a quiet run says so before repeating the week.
   if (week.length) {
     out.push(h(`Best of this week (since ${esc(weekStart)}) — ${week.length}`));
@@ -459,7 +515,20 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
       extra: Array.isArray(config.skill_terms) ? config.skill_terms : [],
     });
   } catch (e) { console.error(`skills digest FAILED - ${e.message}`); }
-  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills });
+  // Like the digest, optional: what the inbox age-out will drop next, and what
+  // the prunes dropped since the last alert. Neither un-quiets a run.
+  let expiring = [];
+  let pruned = [];
+  try {
+    const ui = join(root, 'data/ui-state.json');
+    const keep = parseShortlist(existsSync(ui) ? readFileSync(ui, 'utf-8') : null) ?? new Set();
+    expiring = expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {
+      maxAge: config.inbox_max_age_days, warn: config.expiring_warn_days, min: config.min_match, keep,
+    });
+    const log = join(root, 'data/pruned-log.tsv');
+    if (existsSync(log)) pruned = prunedSince(readFileSync(log, 'utf-8'), state.lastRun || '');
+  } catch (e) { console.error(`inbox age-out digest FAILED - ${e.message}`); }
+  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned });
   return {
     quiet,
     subject,
