@@ -201,6 +201,8 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
   const { finished, stalled } = await liveness(['--file', urls, '--throttle']);
   rmSync(urls, { force: true });
   if (!finished) log('sweep-liveness', `FAILED - ${stalled ? STALLED : ''}continuing`);
+  // A dated, gzipped copy of the files prune and compact rewrite; never fatal.
+  if (exec(['snapshot-data.mjs'])) log('sweep-snapshot', 'FAILED - continuing');
   if (exec(['prune-pipeline.mjs', '--stale', '45', '--location', '--max-age', INBOX_MAX_AGE_DAYS, '--quiet'])) {
     log('sweep-prune', 'FAILED');
     return 1;

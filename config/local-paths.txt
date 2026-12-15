@@ -43,3 +43,5 @@ posting-matrix.defaults.yml
 web/ARCHITECTURE.md
 # Weekly compaction of scan-history.tsv and pipeline.md for the dashboard: fork-only
 compact-data.mjs
+# Weekly gzipped snapshot of the data files prune and compact rewrite: fork-only
+snapshot-data.mjs
