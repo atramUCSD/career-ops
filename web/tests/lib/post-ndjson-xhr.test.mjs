@@ -109,3 +109,18 @@ test("a failed response hands back its JSON body instead of scan events", () =>
     assert.equal(errorBody.code, "SCANNER_MISSING");
     assert.deepEqual(seen, []);
   }));
+
+test("an abort signal aborts the request, even one aborted before the call", () =>
+  withFakeXhr(async (xhr) => {
+    const { isAbortError } = await import("../../src/lib/explore-error.mjs");
+    const ctl = new AbortController();
+    const pending = postNdjsonXhr("/api/companies/ask", {}, () => {}, ctl.signal);
+    xhr().abort = function () { this.onabort(); };
+    ctl.abort();
+    assert.equal(isAbortError(await pending.catch((e) => e)), true);
+
+    const early = new AbortController();
+    early.abort();
+    globalThis.XMLHttpRequest.prototype.abort = function () { this.onabort(); };
+    assert.equal(isAbortError(await postNdjsonXhr("/api/companies/ask", {}, () => {}, early.signal).catch((e) => e)), true);
+  }));

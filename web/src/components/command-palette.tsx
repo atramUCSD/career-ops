@@ -29,7 +29,7 @@ export function CommandPalette({ followupsEnabled }: { followupsEnabled: boolean
   );
 
   const results = useMemo(
-    () => rankPalette(paletteItems(visibleNavItems(followupsEnabled), applications), query, LIMIT),
+    () => rankPalette(paletteItems(visibleNavItems(followupsEnabled, true), applications), query, LIMIT),
     [followupsEnabled, applications, query],
   );
   const current = Math.min(active, results.length - 1);
