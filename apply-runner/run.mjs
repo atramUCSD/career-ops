@@ -488,7 +488,10 @@ async function prep(engine, n, url, dir, app) {
  * carry the approve stamp and still be Evaluated, and the answers and CV must
  * hash to the approval against the form as it was approved.
  */
-export function submitRefusal({ packet, app, hash, answerBytes, cvBytes, started = false }) {
+export function submitRefusal({ packet, app, hash, answerBytes, cvBytes, started = false, submitted = false }) {
+  // A confirmed send outranks the marker it also left behind, so the reason
+  // does not tell the reader to delete the marker and retry.
+  if (submitted) return "already-submitted";
   // A click that ran and was never recorded (the process died in the wait for a
   // confirmation) leaves the row Evaluated and approved: only this marker stops
   // the next drain sending the application twice.
@@ -522,7 +525,8 @@ async function submit(engine, n, url, dir, hash, app) {
   const answers = JSON.parse(answerBytes);
   const cvPath = await engine.resolveSessionCv({ application: n });
   if (!cvPath) return park("no-tailored-cv");
-  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath), started: existsSync(join(dir, "submit-started.json")) });
+  const sent = join(dir, "submit.json");
+  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath), started: existsSync(join(dir, "submit-started.json")), submitted: existsSync(sent) && readJson(sent).confirmed === true });
   if (refusal === "submit-interrupted") console.log(`a submit for report ${n} was clicked and never recorded: check the employer for a confirmation, then delete ${join(dir, "submit-started.json")} to retry`);
   if (refusal) return park(refusal);
 
@@ -547,6 +551,8 @@ async function submit(engine, n, url, dir, hash, app) {
     await o.s.page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
     const control = await soleSubmitControl(o.s.frame);
     writeJson(dir, "submit-started.json", { report: Number(n), hash, at: new Date().toISOString() });
+    // chain.mjs charges the submit cap only for runs that print this line.
+    console.log("clicking: sole submit control");
     o.lock.armed = true;
     await o.s.frame.click(`[data-co-ref="${control.ref}"]`, { timeout: 10_000 });
     let confirmed = false;
