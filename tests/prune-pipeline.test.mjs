@@ -163,3 +163,25 @@ extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Proce
     ? pass('a shortlisted row survives stale, location and aged; expired still moves it')
     : fail(`shortlist exemption wrong — ${JSON.stringify(kept.moved)}`);
 }
+
+// ── aged-out date: a re-listed URL ages from when it was added ──
+{
+  const { firstSeenIndex, parseShortlist } = await import('../prune-pipeline.mjs');
+  const URL = 'https://amat.wd1.myworkdayjobs.com/External/job/X_R1';
+  const row = (day, status) => [URL, day, 'workday', 't', 'c', status].join('\t');
+  const index = firstSeenIndex();
+  for (const line of [row('2026-12-12', 'skipped_age'), row('2026-12-14', 'added'), row('2026-10-27', 'skipped_title')]) index.add(line);
+  const found = index.result().get(normalizeUrlForDedup(URL));
+  if (found === '2026-12-14') pass('a URL first skipped under another title ages from its added row');
+  else fail(`a re-listed URL aged from ${found}, expected 2026-12-14`);
+
+  const only = firstSeenIndex();
+  only.add(row('2026-10-27', 'skipped_title'));
+  if (only.result().get(normalizeUrlForDedup(URL)) === '2026-10-27') pass('a URL with only observed rows keeps its earliest date');
+  else fail('a URL with only observed rows lost its date');
+
+  const ok = parseShortlist(JSON.stringify({ shortlist: [{ url: LIVE }] }));
+  if (parseShortlist(null)?.size === 0 && ok?.has(normalizeUrlForDedup(LIVE)) && parseShortlist('{"shortlist": [') === null) {
+    pass('a missing ui-state is an empty shortlist, a corrupt one is unknown (null)');
+  } else fail('parseShortlist does not tell a missing ui-state from a corrupt one');
+}

@@ -49,6 +49,7 @@ import { loadYaml } from './lib/yaml-document.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
+import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 
 const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || 'data/pipeline.md';
 
@@ -175,31 +176,59 @@ export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxA
   };
 }
 
-/** url -> first_seen from scan-history.tsv (the earliest row wins). */
+/**
+ * url -> the day the pipeline first took the posting in.
+ *
+ * Rows the scanner only observed (skipped_title, skipped_age, ...) are left out
+ * when the URL has any other row: a URL first skipped under another title and
+ * later re-listed as a new role must age from when it was added, not from the
+ * old sighting. A URL with only observational rows falls back to the earliest.
+ * Pure; fed one scan-history line at a time.
+ */
+export function firstSeenIndex() {
+  const added = new Map();
+  const observed = new Map();
+  const earlier = (map, key, day) => { const prev = map.get(key); if (!prev || day < prev) map.set(key, day); };
+  return {
+    add(line) {
+      const url = scanHistoryCell(line, 'url').trim();
+      const day = scanHistoryCell(line, 'first_seen').trim().slice(0, 10);
+      if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+      const status = (scanHistoryCell(line, 'status') || 'added').trim();
+      earlier(OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(status) ? observed : added, normalizeUrlForDedup(url), day);
+    },
+    result() {
+      const map = new Map(observed);
+      for (const [key, day] of added) map.set(key, day);
+      return map;
+    },
+  };
+}
+
 function readFirstSeen(path) {
-  const map = new Map();
-  if (!existsSync(path)) return map;
-  const lines = readFileSync(path, 'utf-8').split('\n');
-  const cols = lines[0].split('\t');
-  const u = cols.indexOf('url');
-  const f = cols.indexOf('first_seen');
-  for (const line of lines.slice(1)) {
-    const c = line.split('\t');
-    if (!c[u] || !c[f]) continue;
-    const key = normalizeUrlForDedup(c[u]);
-    const prev = map.get(key);
-    if (!prev || c[f] < prev) map.set(key, c[f]);
+  const index = firstSeenIndex();
+  if (existsSync(path)) forEachScanHistoryLine(path, (line) => index.add(line));
+  return index.result();
+}
+
+/**
+ * The shortlisted URLs, which no age, stale or location prune may move. A
+ * missing file is an empty shortlist; a file that exists but will not parse
+ * returns null, so the caller skips those prunes rather than exposing every
+ * protected posting.
+ */
+export function parseShortlist(text) {
+  if (text == null) return new Set();
+  try {
+    const list = JSON.parse(text).shortlist;
+    return new Set((Array.isArray(list) ? list : []).map((i) => i?.url).filter(Boolean).map(normalizeUrlForDedup));
+  } catch {
+    return null;
   }
-  return map;
 }
 
 function readShortlist(path) {
-  try {
-    const list = JSON.parse(readFileSync(path, 'utf-8')).shortlist;
-    return new Set((Array.isArray(list) ? list : []).map((i) => i?.url).filter(Boolean).map(normalizeUrlForDedup));
-  } catch {
-    return new Set();
-  }
+  return parseShortlist(existsSync(path) ? readFileSync(path, 'utf-8') : null);
 }
 
 async function main() {
@@ -239,10 +268,14 @@ async function main() {
 
   const run = () => {
     const text = readFileSync(PIPELINE_PATH, 'utf-8');
-    const policy = locationFilter || maxAgeDays
+    const keep = readShortlist('data/ui-state.json');
+    if (!keep) {
+      console.error('FAILED: data/ui-state.json will not parse, so the shortlist is unknown. Only confirmed-expired entries are pruned this run.');
+    }
+    const policy = keep && (locationFilter || maxAgeDays)
       ? buildPolicy({ locationFilter, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today })
       : null;
-    const plan = planPrune(text, dead, { staleDays, today, keep: readShortlist('data/ui-state.json'), policy });
+    const plan = planPrune(text, dead, { staleDays: keep ? staleDays : null, today, keep: keep ?? new Set(), policy });
     if (!dryRun && plan.moved.length > 0) writeFileAtomic(PIPELINE_PATH, plan.text);
     return plan;
   };
