@@ -7,6 +7,7 @@ import { atomicWriteWithBackup } from "@/lib/core/safe-write";
 import { withFileLock } from "@/lib/core/file-lock";
 import { configErrorResponse, loadYamlDoc, setIn, toYaml } from "@/lib/yaml-doc.mjs";
 import { readJsonObject } from "@/lib/json-body";
+import { cachedByStamp, digestStamp } from "@/lib/digest-cache.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,9 +21,16 @@ export async function GET() {
   const root = userRoot();
   try {
     const notify = await coreModule<NotifyModule>("notify-email");
-    const run = notify.composeRun({ root });
-    const { lastRun } = notify.loadState(root);
-    return Response.json({ subject: run.subject, html: run.html, to: run.to, quiet: run.quiet, counts: run.counts, lastRun });
+    // Composing takes seconds and Home asks on every load; the inputs change only
+    // when a file under data/ or config/ does. The day is in the stamp because
+    // the digest's dates, week and age windows move with it.
+    const today = new Date().toLocaleDateString("en-CA");
+    const body = cachedByStamp(`alerts:${root}`, `${today}\n${digestStamp(root)}`, () => {
+      const run = notify.composeRun({ root });
+      const { lastRun } = notify.loadState(root);
+      return { subject: run.subject, html: run.html, to: run.to, quiet: run.quiet, counts: run.counts, lastRun };
+    });
+    return Response.json(body);
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
