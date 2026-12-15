@@ -42,7 +42,7 @@
  *   CAREER_OPS_PIPELINE overrides the pipeline path (same env var scan.mjs uses).
  */
 
-import { existsSync, readFileSync } from 'fs';
+import { appendFileSync, existsSync, readFileSync } from 'fs';
 import { parseExpiredLog, EXPIRED_LOG_PATH } from './expired-log.mjs';
 import { buildLocationFilter, normalizeUrlForDedup } from './scan.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
@@ -52,6 +52,23 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 
 const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || 'data/pipeline.md';
+// One line per entry a prune moved out of Pending, so the alert digest can say
+// what left the inbox and why (notify-email.mjs). Append-only.
+export const PRUNED_LOG_HEADER = 'at\tkind\turl\tcompany\trole\treason';
+
+/** Pruned-log lines for the entries a run moved; company and role from their Pending line. */
+export function prunedLogLines(text, moved, at) {
+  const byUrl = new Map();
+  for (const line of text.split('\n')) {
+    const m = /^- \[ \] (\S+) \| ([^|]*) \| ([^|]*)/.exec(line.trim());
+    if (m) byUrl.set(m[1], { company: m[2].trim(), role: m[3].trim() });
+  }
+  const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+  return moved.map((m) => {
+    const row = byUrl.get(m.url) ?? {};
+    return [at, m.kind, m.url, row.company, row.role, m.reason].map(cell).join('\t');
+  });
+}
 
 const PENDING_RE = /^##\s+(Pendientes|Pending)\s*$/i;
 const PROCESSED_RE = /^##\s+(Procesadas|Processed)\s*$/i;
@@ -205,7 +222,7 @@ export function firstSeenIndex() {
   };
 }
 
-function readFirstSeen(path) {
+export function readFirstSeen(path) {
   const index = firstSeenIndex();
   if (existsSync(path)) forEachScanHistoryLine(path, (line) => index.add(line));
   return index.result();
@@ -276,7 +293,11 @@ async function main() {
       ? buildPolicy({ locationFilter, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today })
       : null;
     const plan = planPrune(text, dead, { staleDays: keep ? staleDays : null, today, keep: keep ?? new Set(), policy });
-    if (!dryRun && plan.moved.length > 0) writeFileAtomic(PIPELINE_PATH, plan.text);
+    if (!dryRun && plan.moved.length > 0) {
+      writeFileAtomic(PIPELINE_PATH, plan.text);
+      const log = 'data/pruned-log.tsv';
+      appendFileSync(log, (existsSync(log) ? '' : PRUNED_LOG_HEADER + '\n') + prunedLogLines(text, plan.moved, new Date().toISOString()).join('\n') + '\n');
+    }
     return plan;
   };
   const plan = dryRun ? run() : await withPipelineLock(PIPELINE_PATH, async () => run());
