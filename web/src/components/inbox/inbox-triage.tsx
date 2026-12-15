@@ -783,7 +783,7 @@ export function InboxTriage({
               disabled={isShortlisted(focusRow.job.url) || !canScoreInboxJob(scoreByUrl.get(focusRow.job.url))}
             >
               {isShortlisted(focusRow.job.url) ? <BookmarkCheck aria-hidden className="size-4" /> : <Bookmark aria-hidden className="size-4" />}
-              {isShortlisted(focusRow.job.url) ? t("Saved") : t("Save")}
+              {isShortlisted(focusRow.job.url) ? t("Shortlisted") : t("Shortlist")}
             </Button>
             <Button variant="ghost" size="icon" onClick={() => focusMove(1)} disabled={focusIndex >= ordered.length - 1} aria-label={t("Next")}>
               <ChevronRight aria-hidden className="size-4" />
@@ -851,7 +851,7 @@ export function InboxTriage({
 
       {/* empty-shortlist guidance (only once there's nothing saved) */}
       {shortlist.length === 0 && (
-        <p className="mt-4 text-center text-xs text-faint">{t("Save roles worth a look, then score them together — one token spend.")}</p>
+        <p className="mt-4 text-center text-xs text-faint">{t("Shortlist roles worth a look, then score them together — one token spend.")}</p>
       )}
       </div>
       <LinkedInPaste />
@@ -875,7 +875,7 @@ export function InboxTriage({
         anyActive={anyFacet}
         onClear={() => { setBandsOn(new Set()); setWithin(null); setSources(new Set()); setSeniorities(new Set()); setLocQ(""); setKw(""); }}
       />
-      <p className="mt-3 text-xs text-faint max-sm:hidden">{t("j and k move. s saves. x skips. Shift+X skips the checked rows.")}</p>
+      <p className="mt-3 text-xs text-faint max-sm:hidden">{t("j and k move. s shortlists. x skips. Shift+X skips the checked rows.")}</p>
       </div>
 
       {/* undo toast (sits above the tray) */}

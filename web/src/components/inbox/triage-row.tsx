@@ -219,7 +219,7 @@ export function TriageRow({
             )}
           >
             {shortlisted ? <BookmarkCheck aria-hidden className="size-4" /> : <Bookmark aria-hidden className="size-4" />}
-            <span className="max-sm:hidden">{shortlisted ? t("Saved") : t("Save")}</span>
+            <span className="max-sm:hidden">{shortlisted ? t("Shortlisted") : t("Shortlist")}</span>
           </Button>
           <Button
             variant="ghost"
