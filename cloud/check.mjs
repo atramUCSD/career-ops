@@ -168,6 +168,16 @@ try {
   assert.equal(siteUrl({ CAREER_OPS_CLOUD_URL: 'http://127.0.0.1:8788' }, toml), 'http://127.0.0.1:8788');
   assert.equal(siteUrl({}, toml), 'https://from-toml.example');
   assert.throws(() => siteUrl({}, toml + '.missing'), /wrangler\.example\.toml/);
+  // Cleartext only to loopback: the token and the copy ride on every request.
+  for (const ok of ['http://localhost:8788', 'http://[::1]:8788', 'http://127.0.0.2:8788', 'https://x.example']) {
+    assert.equal(siteUrl({ CAREER_OPS_CLOUD_URL: ok }, toml), ok);
+  }
+  for (const bad of ['http://x.pages.dev', 'http://192.0.2.10:8788', 'http://127.0.0.1.evil.example', 'http://localhost.evil.example', 'ftp://127.0.0.1', 'x.pages.dev']) {
+    assert.throws(() => siteUrl({ CAREER_OPS_CLOUD_URL: bad }, toml), /https/, bad);
+  }
+  assert.throws(() => siteUrl({ CAREER_OPS_CLOUD_URL: 'http://user:pw@x.example' }, toml), (e) => /x\.example/.test(e.message) && !/pw/.test(e.message));
+  fs.writeFileSync(toml, 'SITE_URL = "http://from-toml.example"\n');
+  assert.throws(() => siteUrl({}, toml), /https/);
 } finally {
   fs.rmSync(toml, { force: true });
 }
