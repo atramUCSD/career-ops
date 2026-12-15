@@ -378,3 +378,21 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
     ? pass('the mail shows both age-out sections')
     : fail('age-out sections missing from the mail');
 }
+
+// ── the warning and the prune agree on the boundary ──
+{
+  const { expiringSoon } = await import('../notify-email.mjs');
+  const { buildPolicy, planPrune } = await import('../prune-pipeline.mjs');
+  const { normalizeUrlForDedup } = await import('../scan.mjs');
+  const URL = 'https://x.test/edge';
+  const firstSeen = new Map([[normalizeUrlForDedup(URL), '2026-12-01']]);
+  const text = `## Pending\n\n- [ ] ${URL} | Acme | Designer | Remote | posted: 2026-12-01\n\n## Processed\n`;
+  const prunedOn = (today) => planPrune(text, new Map(), { today, policy: buildPolicy({ firstSeen, maxAgeDays: 14, today }) }).moved.length;
+  const warnedOn = (today) => expiringSoon([{ u: URL, cb: 90 }], firstSeen, today, { maxAge: 14, warn: 3 }).length;
+  const ok = warnedOn('2026-12-13') === 1 && prunedOn('2026-12-13') === 0
+    && warnedOn('2026-12-15') === 1 && prunedOn('2026-12-15') === 0
+    && prunedOn('2026-12-16') === 1 && warnedOn('2026-12-16') === 0
+    && warnedOn('2026-12-11') === 0;
+  ok ? pass('a match is warned about on each of its last 3 days in the inbox and pruned only after them')
+    : fail(`warn/prune boundary drifted: warn 11→${warnedOn('2026-12-11')} 13→${warnedOn('2026-12-13')} 15→${warnedOn('2026-12-15')} 16→${warnedOn('2026-12-16')}; prune 15→${prunedOn('2026-12-15')} 16→${prunedOn('2026-12-16')}`);
+}
