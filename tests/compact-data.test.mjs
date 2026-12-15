@@ -51,3 +51,26 @@ test('splitPipeline keeps Pending, the newest processed entries, and entries onl
   assert.ok(doc.includes('https://p') && doc.includes('https://new') && doc.includes('https://orphan'));
   assert.ok(!doc.includes('https://old'));
 });
+
+test('main replaces the history file and archives only the redundant rows', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { main } = await import('../compact-data.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'compact-'));
+  try {
+    mkdirSync(join(root, 'data'));
+    const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus';
+    writeFileSync(join(root, 'data', 'scan-history.tsv'), [header,
+      'https://g\t2020-08-01\tx\tt\tc\tadded',
+      'https://g\t2020-09-01\tx\tt\tc\tskipped_title',
+    ].join('\n') + '\n');
+    const log = console.log; console.log = () => {};
+    try { assert.equal(await main([], root), 0); } finally { console.log = log; }
+    assert.equal(readFileSync(join(root, 'data', 'scan-history.tsv'), 'utf8'), `${header}\nhttps://g\t2020-08-01\tx\tt\tc\tadded\n`);
+    assert.match(readFileSync(join(root, 'data', 'scan-history-archive.tsv'), 'utf8'), /https:\/\/g\t2020-09-01/);
+    assert.deepEqual(readdirSync(join(root, 'data')).filter((n) => n.endsWith('.tmp')), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

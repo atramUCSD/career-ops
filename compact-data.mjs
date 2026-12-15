@@ -20,9 +20,11 @@
  * unchanged. Entries whose URL is not in scan-history stay, since the pipeline is
  * their only pin.
  *
- * Both rewrites run under the same lock scan.mjs takes for each file.
+ * Both rewrites run under the same lock scan.mjs takes for each file, replace
+ * the file atomically (temp + rename), and only then append to the archive.
  */
-import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import { readFileSync, appendFileSync, existsSync } from 'node:fs';
+import { writeFileAtomic } from './tracker-utils.mjs';
 import { join } from 'node:path';
 import { getCareerOpsRoot } from './path-resolver.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
@@ -112,7 +114,13 @@ function arg(argv, name, fallback) {
   return i >= 0 && argv[i + 1] != null ? Number(argv[i + 1]) : fallback;
 }
 
+const USAGE = 'Usage: node compact-data.mjs [--dry-run] [--history-days 30] [--keep-processed 1000]';
+
 export async function main(argv = process.argv.slice(2), root = getCareerOpsRoot()) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(USAGE);
+    return 0;
+  }
   const dryRun = argv.includes('--dry-run');
   const days = arg(argv, '--history-days', 30);
   const keepProcessed = arg(argv, '--keep-processed', 1000);
@@ -126,8 +134,10 @@ export async function main(argv = process.argv.slice(2), root = getCareerOpsRoot
       console.log(`scan-history: keep ${keep.length}, archive ${archive.length}`);
       if (dryRun || !archive.length) return;
       const archivePath = join(root, 'data', 'scan-history-archive.tsv');
+      // Rewrite first, atomically, then archive: a crash can at worst leave rows
+      // only in the live file, never truncate it or archive them twice.
+      writeFileAtomic(historyPath, [header, ...keep].join('\n') + '\n');
       appendFileSync(archivePath, (existsSync(archivePath) ? '' : header + '\n') + archive.join('\n') + '\n');
-      writeFileSync(historyPath, [header, ...keep].join('\n') + '\n');
     };
     dryRun ? run() : await withPipelineLock(historyPath, async () => run());
   }
@@ -140,8 +150,8 @@ export async function main(argv = process.argv.slice(2), root = getCareerOpsRoot
       const { doc, archive } = splitPipeline(text, { keepProcessed, historyUrls });
       console.log(`pipeline.md: archive ${archive.length} processed entries`);
       if (dryRun || !archive.length) return;
+      writeFileAtomic(pipelinePath, doc);
       appendFileSync(join(root, 'data', 'pipeline-archive.md'), `\n## Processed (archived ${stamp})\n\n${archive.join('\n')}\n`);
-      writeFileSync(pipelinePath, doc);
     };
     dryRun ? run() : await withPipelineLock(pipelinePath, async () => run());
   }
