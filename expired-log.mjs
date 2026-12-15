@@ -35,9 +35,10 @@
  * it into a file titled "Expired Jobs" would launder a failed check into a fact.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { withPipelineLock } from './pipeline-lock.mjs';
+import { writeFileAtomic } from './tracker-utils.mjs';
 
 import { getCareerOpsRoot } from './path-resolver.mjs';
 export const EXPIRED_LOG_PATH = join(getCareerOpsRoot(), 'data', 'expired-jobs.md');
@@ -210,7 +211,9 @@ export async function recordExpired(entries, { date, path = EXPIRED_LOG_PATH } =
   return await withPipelineLock(path, async () => {
     const existing = existsSync(path) ? parseExpiredLog(readFileSync(path, 'utf-8')) : new Map();
     const { rows, added } = mergeExpired(existing, entries.map((e) => toExpiredRow(e, date)));
-    writeFileSync(path, formatExpiredLog(rows), 'utf-8');
+    // Temp file + rename: an in-place rewrite torn by a crash would drop every
+    // permanent dead-URL pin the scanner dedups against.
+    writeFileAtomic(path, formatExpiredLog(rows));
     return { added, total: rows.length, path };
   });
 }
