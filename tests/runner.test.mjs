@@ -150,7 +150,7 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const { log, rows } = fakeLog();
   assert.equal(await sweep({ exec, log, root, liveness }), 0);
   assert.equal(calls[0], 'scan-ats-full.mjs --since 10');
-  assert.deepEqual(calls.slice(1).map(c => c.split(' ')[0]), ['scan-hn.mjs', 'check-liveness.mjs', 'prune-pipeline.mjs', 'compact-data.mjs', 'profiles.mjs']);
+  assert.deepEqual(calls.slice(1).map(c => c.split(' ')[0]), ['scan-hn.mjs', 'check-liveness.mjs', 'snapshot-data.mjs', 'prune-pipeline.mjs', 'compact-data.mjs', 'profiles.mjs']);
   assert.equal(calls.at(-1), 'profiles.mjs run riley scan-ats-full.mjs --since 10');
   assert.equal(listed.trim().split('\n').length, 10);
   assert.match(listed, /^https:\/\/boards\.greenhouse\.io\/acmedata\/jobs\/1$/m);
