@@ -150,7 +150,8 @@ export function TriageRow({
             </span>
           )}
           {source && <span className="rounded-md bg-surface-muted px-1 py-px font-medium text-muted">{ATS_LABEL[source]}</span>}
-          {ago && <span>{ago}</span>}
+          {/* labels already carry found, posted and open: ago would repeat the posted age. */}
+          {ago && !labels && <span>{ago}</span>}
           {labels && (
             <span data-testid="row-age" className="flex flex-wrap gap-x-2 tabular-nums">
               <span>{labels.found}</span>

@@ -210,7 +210,7 @@ export function ReviewQueue({ items }: { items: ReviewItem[] }) {
                           : "Submits exactly the form above, from the PC. Anything changed since it was filled stops it."
                         : done
                           ? "Marked ready — submit it yourself when you’re ready."
-                          : `Stamps report #${item.report} approved. You still submit manually.`}
+                          : `Marks report #${item.report} approved. You submit the application yourself.`}
                   </span>
                 </div>
                 <AnimatePresence initial={false}>
@@ -281,7 +281,7 @@ function Packet({ packet }: { packet: ReviewPacket }) {
       {packet.status === "parked" && (
         <p className="flex items-start gap-1.5 text-sm text-warn">
           <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span>Apply by hand: {packet.parked}</span>
+          <span title={packet.parked ?? undefined}>Apply by hand. {(packet.parked ?? "").replace(/^[a-z-]+:\s*/, "")}</span>
         </p>
       )}
       {packet.shot && (
