@@ -185,3 +185,20 @@ extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Proce
     pass('a missing ui-state is an empty shortlist, a corrupt one is unknown (null)');
   } else fail('parseShortlist does not tell a missing ui-state from a corrupt one');
 }
+
+// ── integrity: a prune moves rows, it never loses one ──
+{
+  const { buildPolicy } = await import('../prune-pipeline.mjs');
+  const today = '2026-12-15';
+  const extra = Array.from({ length: 6 }, (_, i) => `- [ ] https://x.test/r${i} | Co${i} | Role ${i} | Remote | posted: 2026-${i % 2 ? '08' : '12'}-01`).join('\n') + '\n';
+  const text = pipeline(extra);
+  const urls = [...text.matchAll(/https:\/\/\S+/g)].map((m) => m[0]);
+  const firstSeen = new Map(urls.map((u, i) => [normalizeUrlForDedup(u), i % 3 ? '2026-12-10' : '2026-10-01']));
+  const plan = planPrune(text, dead, { today, staleDays: 45, policy: buildPolicy({ firstSeen, maxAgeDays: 14, today }) });
+  const before = (text.match(/^- \[ \]/gm) || []).length;
+  const after = (plan.text.match(/^- \[ \]/gm) || []).length;
+  const allThere = urls.every((u) => plan.text.includes(u));
+  before === after + plan.moved.length && plan.pending === after && allThere && plan.moved.length > 0
+    ? pass('every pruned row moves to Processed with its URL: pending before = pending after + moved')
+    : fail(`prune lost rows: before ${before}, after ${after}, moved ${plan.moved.length}, all URLs kept ${allThere}`);
+}
