@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alert, sweep, sync, tsvLog, installScript, renderStatus, statusData, home, WEB } from '../runner.mjs';
+import { alert, sweep, sync, tsvLog, installScript, renderStatus, statusData, home, warm, WEB } from '../runner.mjs';
 
 const fixture = fileURLToPath(new URL('./fixtures/personas/general', import.meta.url));
 
@@ -150,7 +150,7 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const { log, rows } = fakeLog();
   assert.equal(await sweep({ exec, log, root, liveness }), 0);
   assert.equal(calls[0], 'scan-ats-full.mjs --since 10');
-  assert.deepEqual(calls.slice(1).map(c => c.split(' ')[0]), ['scan-hn.mjs', 'check-liveness.mjs', 'prune-pipeline.mjs', 'profiles.mjs']);
+  assert.deepEqual(calls.slice(1).map(c => c.split(' ')[0]), ['scan-hn.mjs', 'check-liveness.mjs', 'prune-pipeline.mjs', 'compact-data.mjs', 'profiles.mjs']);
   assert.equal(calls.at(-1), 'profiles.mjs run riley scan-ats-full.mjs --since 10');
   assert.equal(listed.trim().split('\n').length, 10);
   assert.match(listed, /^https:\/\/boards\.greenhouse\.io\/acmedata\/jobs\/1$/m);
@@ -159,7 +159,7 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   const died = fakeExec();
   const ld = fakeLog();
   assert.equal(await sweep({ exec: died.exec, log: ld.log, root, liveness: async () => ({ status: 1, finished: false }) }), 0);
-  assert.equal(died.calls.at(-2), 'prune-pipeline.mjs --stale 45 --location --max-age 14 --quiet');
+  assert.equal(died.calls.at(-3), 'prune-pipeline.mjs --stale 45 --location --max-age 14 --quiet');
   assert.deepEqual(ld.rows, ['sweep-liveness: FAILED - continuing', 'sweep: ok']);
 
   const ls = fakeLog();
@@ -279,4 +279,11 @@ test('home: reuses a running dashboard, starts one when none answers, falls back
   assert.deepEqual(await run({ up: true, data: failed }), { opened: [WEB, status], started: 0 });
   assert.deepEqual(await run({ up: false, starts: false, installed: false }), { opened: [status], started: 1 });
   assert.ok(existsSync(status));
+});
+
+test('warm: loads the home and pipeline pages in turn, and a dead dashboard is not an error', async () => {
+  const seen = [];
+  await warm(async url => { seen.push(url); return { arrayBuffer: async () => new ArrayBuffer(0) }; });
+  assert.deepEqual(seen, [`${WEB}/`, `${WEB}/pipeline`]);
+  await warm(async () => { throw new Error('ECONNREFUSED'); });
 });

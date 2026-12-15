@@ -281,7 +281,7 @@ export function readInbox(applications: Pick<Application, "url">[] = readApplica
  * Tolerant by construction: no file → empty map (freshness facet just hides);
  * a malformed row is skipped, never thrown (missing ≠ corrupt).
  */
-export function readScanDates(): Map<string, string> {
+export function readScanDates(): ReadonlyMap<string, string> {
   const file = path.join(userRoot(), "data", "scan-history.tsv");
   // Missing file: null, so an empty map. Other read errors throw.
   const dates = cachedFileValue(file, "scan-dates", (tsv) => {
@@ -298,8 +298,9 @@ export function readScanDates(): Map<string, string> {
     }
     return parsed;
   });
-  // Copy so a caller that mutates the Map cannot poison the cache.
-  return dates ? new Map(dates) : new Map();
+  // ReadonlyMap, not a copy: copying ~200k entries cost every inbox request,
+  // and the type stops a caller from mutating the cached map.
+  return dates ?? new Map();
 }
 
 /** Raw scan-history lines, reused until the file's mtime or size changes.

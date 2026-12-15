@@ -205,6 +205,8 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
     log('sweep-prune', 'FAILED');
     return 1;
   }
+  // Keeps the two files the dashboard re-parses small; never fatal.
+  if (exec(['compact-data.mjs'])) log('sweep-compact', 'FAILED - continuing');
   // A profile with its own alerts is a separate user with its own title
   // filter, so the owner's sweep finds nothing for it. After the owner's
   // chain, and never fatal to it. The profile's next alert prunes and mails.
@@ -327,7 +329,17 @@ function status(root) {
 
 export const WEB = 'http://127.0.0.1:3000';
 
-const answers = url => fetch(url, { signal: AbortSignal.timeout(5000) }).then(r => r.status < 500, () => false);
+// Probes a static asset, not the home page: the page parses the data files on
+// a cold cache and could miss the 5 s timeout under a scan, and a miss here
+// starts a second server.
+const answers = url => fetch(`${url}/icon.svg`, { signal: AbortSignal.timeout(5000) }).then(r => r.status < 500, () => false);
+
+/** Load the heavy pages once after a chain rewrote the data files, so the
+ *  dashboard's file caches are rebuilt now rather than on the next visit.
+ *  Best effort: a dashboard that is down or slow is not a chain failure. */
+export async function warm(get = url => fetch(url, { signal: AbortSignal.timeout(120_000) })) {
+  for (const page of ['/', '/pipeline']) await get(WEB + page).then(r => r.arrayBuffer(), () => {}).catch(() => {});
+}
 
 function startWeb(root) {
   if (!existsSync(join(root, 'web', 'node_modules', 'next', 'package.json'))) return false;
@@ -482,14 +494,18 @@ const USAGE = `Usage: node runner.mjs [alert|sweep|sync|apply-prep|apply|status|
               career-ops-sync; --dry-run prints the PowerShell instead`;
 const CHAINS = { alert, sweep, sync, 'apply-prep': applyPrep, apply };
 
-export function main(argv, root = ROOT) {
+export async function main(argv, root = ROOT) {
   validateFlags(argv, ['--sync', '--dry-run', '--help', '-h'], USAGE, { requireOperand: true });
   const [cmd = 'home', ...extra] = argv.filter(a => !a.startsWith('-'));
   if (extra.length) {
     console.error(`runner: unexpected ${extra.join(' ')}\n${USAGE}`);
     return 1;
   }
-  if (CHAINS[cmd]) return CHAINS[cmd]({ exec: nodeExec(root), log: tsvLog(root), root });
+  if (CHAINS[cmd]) {
+    const code = await CHAINS[cmd]({ exec: nodeExec(root), log: tsvLog(root), root });
+    await warm();
+    return code;
+  }
   if (cmd === 'status') return status(root);
   if (cmd === 'home') return home({ root });
   if (cmd === 'serve') return home({ root, open: () => {} });
