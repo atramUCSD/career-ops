@@ -89,7 +89,7 @@ const REFUSE = { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
     } else {
       for (const [label, args] of [['default channel', []], ['--channel main', ['--channel', 'main']]]) {
         const { res, out } = runCheck(dir, args, REFUSE);
-        if (res.status === 0 && out?.status === 'checkout-unreadable' && out.local && /dubious ownership/.test(out.detail || '')) {
+        if (res.status === 0 && out?.status === 'checkout-unreadable' && out.local && /dubious ownership|unsafe repository/.test(out.detail || '')) {
           pass(`${label}: a checkout git refuses reports checkout-unreadable with git's reason`);
         } else {
           fail(`${label}: a checkout git refuses exited ${res.status} with stdout ${JSON.stringify(res.stdout.slice(0, 300))}`);
