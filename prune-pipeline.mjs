@@ -213,7 +213,9 @@ export function firstSeenIndex() {
       const day = scanHistoryCell(line, 'first_seen').trim().slice(0, 10);
       if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
       const status = (scanHistoryCell(line, 'status') || 'added').trim();
-      earlier(OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(status) ? observed : added, normalizeUrlForDedup(url), day);
+      // Only an `added` row is the pipeline taking the posting in. A dead
+      // sighting (skipped_expired) before a re-listing dates nothing either.
+      earlier(status === 'added' ? added : observed, normalizeUrlForDedup(url), day);
     },
     result() {
       const map = new Map(observed);
