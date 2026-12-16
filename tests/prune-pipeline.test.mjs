@@ -202,3 +202,28 @@ extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Proce
     ? pass('every pruned row moves to Processed with its URL: pending before = pending after + moved')
     : fail(`prune lost rows: before ${before}, after ${after}, moved ${plan.moved.length}, all URLs kept ${allThere}`);
 }
+
+// ── a pruned-log that cannot be written does not fail the prune ──
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const root = mkdtempSync(join(tmpdir(), 'prune-log-'));
+  try {
+    mkdirSync(join(root, 'data'));
+    const URL = 'https://x.test/old-row';
+    writeFileSync(join(root, 'data', 'pipeline.md'), `## Pending\n\n- [ ] ${URL} | Acme | Designer | Remote\n\n## Processed\n`);
+    writeFileSync(join(root, 'data', 'scan-history.tsv'), `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n${URL}\t2020-01-01\tx\tDesigner\tAcme\tadded\n`);
+    mkdirSync(join(root, 'data', 'pruned-log.tsv'));
+    const r = spawnSync(process.execPath, [join(process.cwd(), 'prune-pipeline.mjs'), '--max-age', '14', '--quiet'], {
+      cwd: root, encoding: 'utf-8', env: { ...process.env, CAREER_OPS_ROOT: root, CAREER_OPS_PIPELINE: '' },
+    });
+    const after = readFileSync(join(root, 'data', 'pipeline.md'), 'utf-8');
+    r.status === 0 && /- \[x\] https:\/\/x\.test\/old-row .*aged out/.test(after) && /pruned-log not written/.test(r.stderr)
+      ? pass('a pruned-log append failure is reported, and the prune that already moved rows still exits 0')
+      : fail(`log failure: exit ${r.status}, stderr ${r.stderr.trim().slice(0, 200)}, pipeline ${after.slice(0, 200)}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}

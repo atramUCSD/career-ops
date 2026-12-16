@@ -299,7 +299,13 @@ async function main() {
     if (!dryRun && plan.moved.length > 0) {
       writeFileAtomic(PIPELINE_PATH, plan.text);
       const log = 'data/pruned-log.tsv';
-      appendFileSync(log, (existsSync(log) ? '' : PRUNED_LOG_HEADER + '\n') + prunedLogLines(text, plan.moved, new Date().toISOString()).join('\n') + '\n');
+      // The rows have already moved; a locked or full log must not turn that
+      // into a failed prune (the sweep stops on one).
+      try {
+        appendFileSync(log, (existsSync(log) ? '' : PRUNED_LOG_HEADER + '\n') + prunedLogLines(text, plan.moved, new Date().toISOString()).join('\n') + '\n');
+      } catch (err) {
+        console.error(`pruned-log not written (${err?.code || err?.message || err}); ${plan.moved.length} row(s) moved to Processed regardless`);
+      }
     }
     return plan;
   };
