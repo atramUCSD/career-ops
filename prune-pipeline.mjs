@@ -49,6 +49,7 @@ import { loadYaml } from './lib/yaml-document.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
+import { localToday } from './lib/local-today.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 
 const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || 'data/pipeline.md';
@@ -281,7 +282,9 @@ async function main() {
     process.exit(1);
   }
   const dead = existsSync(EXPIRED_LOG_PATH) ? parseExpiredLog(readFileSync(EXPIRED_LOG_PATH, 'utf-8')) : new Map();
-  const today = new Date().toISOString().slice(0, 10);
+  // scan.mjs writes first_seen as the local day; a UTC today aged every row a
+  // day early in a US evening run (the 19:00 alert).
+  const today = localToday();
 
   const run = () => {
     const text = readFileSync(PIPELINE_PATH, 'utf-8');
