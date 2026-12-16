@@ -93,8 +93,8 @@ const html = composeBody({
   ? pass('the mail body is inline-styled with no <style>, <script> or custom properties')
   : fail('the body relies on markup mail clients strip');
 
-/not a fit score/.test(html.replace(/\s+/g, ' ')) && /applies to anything/.test(html.replace(/\s+/g, ' '))
-  ? pass('the mail restates that odds are a prior and that nothing auto-applies')
+/not a fit score/.test(html.replace(/\s+/g, ' ')) && /Approved Greenhouse packets on Review are submitted from your PC; everything else you submit by hand\./.test(html.replace(/\s+/g, ' '))
+  ? pass('the mail restates that odds are a prior and says which packets submit from the PC')
   : fail('framing text missing from the body');
 
 // A company name is scraped third-party text and reaches an HTML email body.

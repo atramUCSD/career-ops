@@ -432,8 +432,8 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   out.push(`<p style="margin:20px 0 0;font-size:12px;color:#74898f;line-height:1.6">
     Match is 100 × eligibility × fit × timing, read from the posting's own description — a prior on
     what is worth reading, not a fit score and not a verdict. A 0 means a hard gate fired (clearance,
-    years, degree, comp floor) and the full page names which. Nothing in this pipeline applies to
-    anything on your behalf.</p>`);
+    years, degree, comp floor) and the full page names which. Approved Greenhouse packets on Review
+    are submitted from your PC; everything else you submit by hand.</p>`);
   return wrap(out.join('\n'));
 }
 
