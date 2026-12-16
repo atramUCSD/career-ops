@@ -170,14 +170,18 @@ export function parseScanHistory(content) {
   // headerless scan-history.tsv files and the seed file in the repo
   // don't have a header row, and slice(1) would silently lose row 0.
   const hasHeader = /^\s*url\s*\t/i.test(lines[0]);
+  // first_seen holds one value per scan day (about 100 across 220k rows), and
+  // parseDate was a third of this loop. Each row still gets its own Date.
+  const dates = new Map();
   for (const line of lines.slice(hasHeader ? 1 : 0)) {
     if (!scanHistoryLineHasColumn(line, 'company')) continue;
     const row = parseScanHistoryLine(line);
-    const date = parseDate(row.first_seen);
+    let date = dates.get(row.first_seen);
+    if (date === undefined) dates.set(row.first_seen, date = parseDate(row.first_seen));
     if (!row.url || !date) continue;
     rows.push({
       url: row.url.trim(),
-      date,
+      date: new Date(date.getTime()),
       dateStr: row.first_seen.trim(),
       portal: row.portal.trim(),
       title: row.title.trim(),
