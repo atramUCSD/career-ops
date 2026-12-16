@@ -92,6 +92,11 @@ export const ATS_HOST_PATTERNS = [
 
 export const KNOWN_ATS_VENDORS = Object.freeze(ATS_HOST_PATTERNS.map(({ id }) => id));
 
+// The pattern walk is pure on the host, and liveness-api's matchers repeat it
+// for every scan-history URL. ponytail: unbounded, one entry per distinct host
+// (a few thousand); cap it if a process ever sees arbitrary hosts.
+const vendorByHost = new Map();
+
 /**
  * @param {unknown} rawUrl
  * @returns {string|null} provider id for a known ATS, hostname for the long
@@ -109,5 +114,7 @@ export function atsVendorOf(rawUrl) {
   // A trailing root-label dot leaves a fully-qualified hostname unchanged.
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (!host) return null;
-  return ATS_HOST_PATTERNS.find(({ test }) => test(host))?.id ?? host;
+  let vendor = vendorByHost.get(host);
+  if (vendor === undefined) vendorByHost.set(host, vendor = ATS_HOST_PATTERNS.find(({ test }) => test(host))?.id ?? host);
+  return vendor;
 }

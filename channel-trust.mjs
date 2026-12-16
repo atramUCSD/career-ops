@@ -161,6 +161,7 @@ export function buildChannelTrust({ root = ROOT } = {}) {
   let dated = 0;
   let rung1 = 0;
   let latest = null;
+  const atsByUrl = new Map();
 
   for (const row of history) {
     const portal = row.portal || '(none)';
@@ -192,7 +193,12 @@ export function buildChannelTrust({ root = ROOT } = {}) {
     // The rung-1 test is the same predicate check-liveness uses, asked of the URL
     // itself. Reimplementing it as a host list here would drift the moment a
     // resolver is added.
-    if (row.url && isAtsPosting(row.url)) { c.rung1++; rung1++; }
+    if (row.url) {
+      // Pure on the URL, and about 15% of rows repeat an earlier URL.
+      let ats = atsByUrl.get(row.url);
+      if (ats === undefined) atsByUrl.set(row.url, ats = isAtsPosting(row.url));
+      if (ats) { c.rung1++; rung1++; }
+    }
     for (const f of String(row.trust_flags || '').split(/[,;|]/).map(s => s.trim()).filter(Boolean)) {
       c.flags.set(f, (c.flags.get(f) || 0) + 1);
       flags.set(f, (flags.get(f) || 0) + 1);
