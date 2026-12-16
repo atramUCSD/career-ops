@@ -3,12 +3,15 @@ import path from "node:path";
 
 /**
  * A stamp over everything the alert digest can read: each file directly in
- * data/ and config/, plus portals.yml, cv.md and the reports/ folder itself.
+ * data/ and config/, plus portals.yml, cv.md, the reports/ folder and the
+ * data/jd-cache/ folder (weekSkills reads its files; enrich-jd adds them).
  * The digest (notify-email composeRun -> buildModel) takes ~9 s on a real
  * history, and Home asks for it on every load, but its inputs change only when
  * a scan, a prune or an edit writes one of these files.
- * ponytail: a file in a subfolder of data/ is not stamped; add it if the
- * digest ever reads one.
+ * The server's own logs are left out: a digest section that logs an error
+ * would otherwise make every Home load miss the cache.
+ * ponytail: other subfolders of data/ are not stamped; add one if the digest
+ * ever reads it.
  *
  * @param {string} root the user root
  * @returns {string}
@@ -31,9 +34,9 @@ export function digestStamp(root) {
     } catch (err) {
       if (!err || err.code !== "ENOENT") throw err;
     }
-    for (const name of names) add(path.join(root, dir, name));
+    for (const name of names) if (!/^(web-log|runner-log)/.test(name)) add(path.join(root, dir, name));
   }
-  for (const rel of ["portals.yml", "cv.md", "reports"]) add(path.join(root, rel));
+  for (const rel of ["portals.yml", "cv.md", "reports", "data/jd-cache"]) add(path.join(root, rel));
   return parts.join("\n");
 }
 
