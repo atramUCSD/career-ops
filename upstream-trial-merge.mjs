@@ -72,8 +72,18 @@ export function formatReport(result, { remote = 'upstream', branch = 'main', at 
   return `${head}${summary}${result.conflicts.length} file(s) conflict. Nothing was committed.\n\n${list(result.conflicts)}${left}\n`;
 }
 
+const USAGE = `Usage: node upstream-trial-merge.mjs [--remote upstream] [--branch main]
+
+Merges <remote>/<branch> into HEAD in a throwaway worktree with --no-commit,
+writes output/upstream-trial-merge.md, then aborts and removes the worktree.
+Never commits, pushes, or touches this checkout's tree or branches.`;
+
 if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : fallback; };
   const remote = opt('--remote', 'upstream');
   const branch = opt('--branch', 'main');
