@@ -521,10 +521,14 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   let pruned = [];
   try {
     const ui = join(root, 'data/ui-state.json');
-    const keep = parseShortlist(existsSync(ui) ? readFileSync(ui, 'utf-8') : null) ?? new Set();
-    expiring = expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {
-      maxAge: config.inbox_max_age_days, warn: config.expiring_warn_days, min: config.min_match, keep,
-    });
+    const keep = parseShortlist(existsSync(ui) ? readFileSync(ui, 'utf-8') : null);
+    // A shortlist that will not parse makes prune move nothing but expired rows,
+    // so nothing is about to age out either.
+    if (keep) {
+      expiring = expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {
+        maxAge: config.inbox_max_age_days, warn: config.expiring_warn_days, min: config.min_match, keep,
+      });
+    }
     const log = join(root, 'data/pruned-log.tsv');
     if (existsSync(log)) pruned = prunedSince(readFileSync(log, 'utf-8'), state.lastRun || '');
   } catch (e) { console.error(`inbox age-out digest FAILED - ${e.message}`); }

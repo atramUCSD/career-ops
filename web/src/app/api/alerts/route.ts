@@ -24,8 +24,10 @@ export async function GET() {
     // Composing takes seconds and Home asks on every load; the inputs change only
     // when a file under data/ or config/ does. The day is in the stamp because
     // the digest's dates, week and age windows move with it.
-    const today = new Date().toLocaleDateString("en-CA");
-    const body = cachedByStamp(`alerts:${root}`, `${today}\n${digestStamp(root)}`, () => {
+    // Both days: the mail is dated locally, but buildModel ages rows by the UTC day.
+    const now = new Date();
+    const days = `${now.toLocaleDateString("en-CA")}/${now.toISOString().slice(0, 10)}`;
+    const body = cachedByStamp(`alerts:${root}`, `${days}\n${digestStamp(root)}`, () => {
       const run = notify.composeRun({ root });
       const { lastRun } = notify.loadState(root);
       return { subject: run.subject, html: run.html, to: run.to, quiet: run.quiet, counts: run.counts, lastRun };
