@@ -74,3 +74,24 @@ test('main replaces the history file and archives only the redundant rows', asyn
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('main leaves the history whole when the archive cannot be written', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { main } = await import('../compact-data.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'compact-'));
+  try {
+    mkdirSync(join(root, 'data'));
+    const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus';
+    const text = [header, 'https://g\t2020-08-01\tx\tt\tc\tadded', 'https://g\t2020-09-01\tx\tt\tc\tskipped_title'].join('\n') + '\n';
+    writeFileSync(join(root, 'data', 'scan-history.tsv'), text);
+    // A directory where the archive should be: every append to it fails.
+    mkdirSync(join(root, 'data', 'scan-history-archive.tsv'));
+    const log = console.log; console.log = () => {};
+    try { await assert.rejects(main([], root)); } finally { console.log = log; }
+    assert.equal(readFileSync(join(root, 'data', 'scan-history.tsv'), 'utf8'), text, 'no row is lost when the archive append fails');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

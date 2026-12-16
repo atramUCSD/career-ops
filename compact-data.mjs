@@ -134,10 +134,11 @@ export async function main(argv = process.argv.slice(2), root = getCareerOpsRoot
       console.log(`scan-history: keep ${keep.length}, archive ${archive.length}`);
       if (dryRun || !archive.length) return;
       const archivePath = join(root, 'data', 'scan-history-archive.tsv');
-      // Rewrite first, atomically, then archive: a crash can at worst leave rows
-      // only in the live file, never truncate it or archive them twice.
-      writeFileAtomic(historyPath, [header, ...keep].join('\n') + '\n');
+      // Archive first, then rewrite atomically. If the append fails (the archive
+      // open in Excel, a full disk) the live file is untouched; a crash between
+      // the two can at worst archive the same rows twice, never lose them.
       appendFileSync(archivePath, (existsSync(archivePath) ? '' : header + '\n') + archive.join('\n') + '\n');
+      writeFileAtomic(historyPath, [header, ...keep].join('\n') + '\n');
     };
     dryRun ? run() : await withPipelineLock(historyPath, async () => run());
   }
@@ -150,8 +151,9 @@ export async function main(argv = process.argv.slice(2), root = getCareerOpsRoot
       const { doc, archive } = splitPipeline(text, { keepProcessed, historyUrls });
       console.log(`pipeline.md: archive ${archive.length} processed entries`);
       if (dryRun || !archive.length) return;
-      writeFileAtomic(pipelinePath, doc);
+      // Same order as the history: archive, then rewrite.
       appendFileSync(join(root, 'data', 'pipeline-archive.md'), `\n## Processed (archived ${stamp})\n\n${archive.join('\n')}\n`);
+      writeFileAtomic(pipelinePath, doc);
     };
     dryRun ? run() : await withPipelineLock(pipelinePath, async () => run());
   }
