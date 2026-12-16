@@ -51,6 +51,8 @@ import { writeFileAtomic } from './tracker-utils.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
+import { fitTargetsFromProfile, scorePosting } from './lib/inbox-rank.mjs';
+import { getProfilePath } from './path-resolver.mjs';
 
 const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || 'data/pipeline.md';
 // One line per entry a prune moved out of Pending, so the alert digest can say
@@ -175,7 +177,60 @@ export function planPrune(text, dead, { staleDays = null, today, keep = new Set(
  * ` | company | title | location | …`. The location filter is called the way
  * scan.mjs calls it, so a row with no location falls back to the URL's hint.
  */
-export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxAgeDays = null, today }) {
+// The inbox's Premier band (web/src/lib/inbox-bands.mjs). The Strong floor (3) would
+// have kept nearly half the pending list from ever aging out.
+export const SHIELD_FIT = 4;
+
+const LABELED_CELL = /^(posted|trust|yrs|note|rank):\s(.*)$/i;
+
+/**
+ * The inbox's fit score (0-5) for a pending row, from the text after its URL, or
+ * null when nothing scores. Cells are read as web/src/lib/pipeline-table.mjs
+ * parseInbox reads them: company and role are the two cells after the URL, and
+ * from the third on a `label:` cell is a label, not location or pay.
+ */
+export function rowFit(rest, targets) {
+  if (!targets) return null;
+  const cells = rest.split('|').map((c) => c.trim()).slice(1);
+  const positional = [];
+  let rankStamp = null;
+  cells.forEach((cell, i) => {
+    const label = i >= 2 ? LABELED_CELL.exec(cell) : null;
+    if (!label) positional.push(cell);
+    else if (label[1].toLowerCase() === 'rank') rankStamp = label[2].trim();
+  });
+  const fit = scorePosting({ title: positional[1] ?? '', location: positional[2] ?? '', pay: positional[3] ?? '', rankStamp }, targets);
+  return fit ? fit.score : null;
+}
+
+/**
+ * Fit targets from the profile the inbox ranks against. Unreadable or absent
+ * means no shield: rows age out as they did before the shield existed.
+ */
+export function readFitTargets(path) {
+  try {
+    if (!existsSync(path)) return null;
+    return fitTargetsFromProfile(loadYaml(readFileSync(path, 'utf-8')));
+  } catch (err) {
+    console.error(`strong-match shield off: ${path} did not load (${err?.message || err})`);
+    return null;
+  }
+}
+
+/** Normalized URLs of pending rows strong enough that the age-out spares them. */
+export function shieldedUrls(text, targets) {
+  const out = new Set();
+  if (!targets) return out;
+  let inProcessed = false;
+  for (const line of String(text).split('\n')) {
+    if (/^##\s/.test(line)) { inProcessed = PROCESSED_RE.test(line.trim()); continue; }
+    const m = inProcessed ? null : line.match(PENDING_ITEM_RE);
+    if (m && (rowFit(m[2], targets) ?? -1) >= SHIELD_FIT) out.add(normalizeUrlForDedup(m[1]));
+  }
+  return out;
+}
+
+export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxAgeDays = null, today, targets = null }) {
   return (url, rest) => {
     const cells = rest.split('|').map((c) => c.trim());
     const [, , title = '', location = ''] = cells;
@@ -183,7 +238,9 @@ export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxA
     if (locationFilter && !locationFilter(loc, url, title, {})) {
       return { kind: 'location', reason: `outside location policy (${loc || 'no location'})` };
     }
-    if (maxAgeDays) {
+    // A Premier match stays until it is skipped or scored; the age-out is for
+    // the long tail the owner never got to.
+    if (maxAgeDays && (rowFit(rest, targets) ?? -1) < SHIELD_FIT) {
       const found = firstSeen.get(normalizeUrlForDedup(url));
       const age = ageInDays(found, today);
       if (age !== null && age > maxAgeDays) {
@@ -295,7 +352,7 @@ async function main() {
       console.error('FAILED: data/ui-state.json will not parse, so the shortlist is unknown. Only confirmed-expired entries are pruned this run.');
     }
     const policy = keep && (locationFilter || maxAgeDays)
-      ? buildPolicy({ locationFilter, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today })
+      ? buildPolicy({ locationFilter, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today, targets: maxAgeDays ? readFitTargets(getProfilePath(process.cwd())) : null })
       : null;
     const plan = planPrune(text, dead, { staleDays: keep ? staleDays : null, today, keep: keep ?? new Set(), policy });
     if (!dryRun && plan.moved.length > 0) {

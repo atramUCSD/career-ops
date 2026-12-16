@@ -396,3 +396,32 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
   ok ? pass('a match is warned about on each of its last 3 days in the inbox and pruned only after them')
     : fail(`warn/prune boundary drifted: warn 11→${warnedOn('2026-12-11')} 13→${warnedOn('2026-12-13')} 15→${warnedOn('2026-12-15')} 16→${warnedOn('2026-12-16')}; prune 15→${prunedOn('2026-12-15')} 16→${prunedOn('2026-12-16')}`);
 }
+
+// ── the digest does not warn about a row the strong-match shield keeps ──
+{
+  const root = mkdtempSync(join(tmpdir(), 'notify-shield-'));
+  try {
+    mkdirSync(join(root, 'data'));
+    mkdirSync(join(root, 'config'));
+    const PREMIER = 'https://x.test/premier';
+    const STRONG = 'https://x.test/strong';
+    writeFileSync(join(root, 'config/profile.yml'), 'candidate:\n  full_name: Test\n');
+    writeFileSync(join(root, 'data/ui-state.json'), '{"shortlist":[]}');
+    writeFileSync(join(root, 'data/pipeline.md'), `## Pending\n\n- [ ] ${PREMIER} | Acme | Designer | Remote | rank: 5/5 — title\n- [ ] ${STRONG} | Beta | Designer | Remote | rank: 3/5 — title\n\n## Processed\n`);
+    writeFileSync(join(root, 'data/scan-history.tsv'), `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n${PREMIER}\t2026-12-02\tx\tDesigner\tAcme\tadded\n${STRONG}\t2026-12-02\tx\tDesigner\tBeta\tadded\n`);
+    const rows = [PREMIER, STRONG].map((u) => ({ u, c: 'Acme', t: 'Designer', cb: 90, cbBand: 'strong', seg: 'Remote', age: 1 }));
+    const html = () => composeRun({
+      root, cfg: { ...DEFAULTS, to: 'me@example.com' },
+      model: { rows, expired: { count: 0 }, generated: '2026-12-15' },
+      now: new Date('2026-12-15T20:00:00Z'),
+    }).html;
+    const shielded = html();
+    rmSync(join(root, 'config/profile.yml'));
+    const bare = html();
+    /Leaves your inbox within 3 days — 1/.test(shielded) && /Leaves your inbox within 3 days — 2/.test(bare)
+      ? pass('the digest skips a fit-4+ row the shield keeps, and without a profile warns about both')
+      : fail(`shield vs digest: with profile ${/Leaves your inbox[^<]*/.exec(shielded)?.[0]}, without ${/Leaves your inbox[^<]*/.exec(bare)?.[0]}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
