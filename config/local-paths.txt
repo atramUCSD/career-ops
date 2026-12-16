@@ -45,3 +45,5 @@ web/ARCHITECTURE.md
 compact-data.mjs
 # Weekly gzipped snapshot of the data files prune and compact rewrite: fork-only
 snapshot-data.mjs
+# Weekly trial merge of upstream in a throwaway worktree: fork-only
+upstream-trial-merge.mjs

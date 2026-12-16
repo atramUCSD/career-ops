@@ -209,6 +209,9 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
   }
   // Keeps the two files the dashboard re-parses small; never fatal.
   if (exec(['compact-data.mjs'])) log('sweep-compact', 'FAILED - continuing');
+  // Test-merges upstream in a throwaway worktree and writes
+  // output/upstream-trial-merge.md; never commits or pushes, never fatal.
+  if (exec(['upstream-trial-merge.mjs'])) log('sweep-upstream', 'FAILED - continuing');
   // A profile with its own alerts is a separate user with its own title
   // filter, so the owner's sweep finds nothing for it. After the owner's
   // chain, and never fatal to it. The profile's next alert prunes and mails.
