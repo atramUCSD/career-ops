@@ -76,3 +76,20 @@ test('an unreachable remote is a report, not a throw', () => {
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('a merge that fails without conflicts is a failed run, not a clean zero', () => {
+  const { base, fork } = repos();
+  try {
+    // An unrelated history: git refuses to merge it and leaves nothing unmerged.
+    const other = join(base, 'other');
+    git(base, 'init', '-q', '-b', 'main', other);
+    commit(other, 'z.txt', 'unrelated\n');
+    git(fork, 'remote', 'add', 'other', other);
+    const result = trialMerge({ root: fork, remote: 'other', branch: 'main' });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /git merge failed/);
+    assert.equal(git(fork, 'worktree', 'list').split('\n').length, 1);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
