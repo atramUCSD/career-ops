@@ -15,14 +15,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isMainModule } from './lib/is-main-module.mjs';
 
-const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf-8', windowsHide: true, timeout: 300_000 });
+// A GIT_DIR or GIT_WORK_TREE inherited from the caller would aim the merge at
+// the real checkout whatever the cwd, so no GIT_* variable is passed on.
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith('GIT_')));
+const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf-8', windowsHide: true, timeout: 300_000, env: cleanEnv() });
 const lines = (r) => String(r.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
 
 /**
  * @returns {{ok: true, head: string, target: string, behind: number, clean: boolean, conflicts: string[], remaining: string[]} | {ok: false, error: string}}
  */
 export function trialMerge({ root = process.cwd(), remote = 'upstream', branch = 'main', run = git } = {}) {
-  const fetch = run(['fetch', '--quiet', remote, branch], root);
+  const fetch = run(['fetch', '--quiet', '--no-tags', remote, branch], root);
   if (fetch.status !== 0) return { ok: false, error: `git fetch ${remote} ${branch} failed: ${String(fetch.stderr || '').trim()}` };
   const ref = `${remote}/${branch}`;
   const head = lines(run(['rev-parse', '--short', 'HEAD'], root))[0] || '?';
@@ -40,10 +43,19 @@ export function trialMerge({ root = process.cwd(), remote = 'upstream', branch =
     // Conflicts rerere could not replay from an earlier resolution.
     const remaining = conflicts.length ? lines(run(['rerere', 'remaining'], dir)) : [];
     run(['merge', '--abort'], dir);
-    return { ok: true, head, target, behind, clean: merge.status === 0 && conflicts.length === 0, conflicts, remaining };
+    // A merge that failed with nothing unmerged (a timeout, unrelated
+    // histories) is not a conflict count of zero.
+    if (merge.status !== 0 && !conflicts.length) {
+      return { ok: false, error: `git merge failed: ${String(merge.stderr || merge.error?.message || `exit ${merge.status}`).trim()}` };
+    }
+    return { ok: true, head, target, behind, clean: merge.status === 0, conflicts, remaining };
   } finally {
     run(['worktree', 'remove', '--force', dir], root);
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (err) {
+      console.error(`trial worktree folder left at ${dir} (${err?.code || err})`);
+    }
     run(['worktree', 'prune'], root);
   }
 }
