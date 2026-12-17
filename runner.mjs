@@ -165,23 +165,51 @@ export function apply({ exec, log }) {
   return 0;
 }
 
+const OLD_CHECKPOINT_MS = 3 * 86_400_000;
+
+/**
+ * One profile's pass over the public ATS directories, as 'ok', 'parked' or 'failed'.
+ *
+ * scan-ats-full.mjs exits 0 when a vendor throttles it: it parks that source in
+ * the checkpoint and finishes the rest. On 2026-12-13 that left Greenhouse at
+ * company 4121 of 8333 under an `ok`. A resume also skips every source the
+ * checkpoint lists as complete, however old it is, so resuming last week's
+ * checkpoint would have dropped this week for the other eight. Hence:
+ *   - a checkpoint from an earlier week is finished first, then this week gets
+ *     a fresh sweep of its own;
+ *   - a source parked during this run gets one more pass, by when the rest of
+ *     the sweep has given the vendor hours to cool down.
+ * A resume after an interruption is --resume-if-compatible because a plain
+ * --resume exits 1 once portals.yml filters change, which failed every later
+ * sweep until the checkpoint was deleted by hand (2026-12-13). For the old
+ * checkpoint that exit is the right answer: the fresh sweep follows either way.
+ * --since 10 overlaps a sweep that slipped a day.
+ */
+function sweepAts(exec, dir) {
+  const checkpoint = join(dir, 'data', 'cache', 'ats-full-checkpoint.json');
+  const scan = (...flags) => exec(['scan-ats-full.mjs', '--since', '10', ...flags]);
+  const left = statSync(checkpoint, { throwIfNoEntry: false });
+  const old = left && Date.now() - left.mtimeMs > OLD_CHECKPOINT_MS;
+  if (old) scan('--resume');
+  if (scan(...(left && !old ? ['--resume-if-compatible'] : []))) return 'failed';
+  if (existsSync(checkpoint)) scan('--resume-if-compatible');
+  return existsSync(checkpoint) ? 'parked' : 'ok';
+}
+
+const PARKED = 'FAILED - a job board system rate-limited us before every company was read, continuing';
+
 /**
  * The weekly deep pass, kept off the daily run because its two stages are the
  * slow ones: scan-ats-full.mjs sweeps whole public ATS directories, and a full
  * liveness check falls back to Playwright, which is sequential by design.
  */
 export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) {
-  // scan-ats-full.mjs deletes its checkpoint on a clean finish and exits 1 on
-  // --resume with no checkpoint, so a resume flag is passed only after an
-  // interrupted sweep. It is --resume-if-compatible because a plain --resume
-  // exits 1 once portals.yml filters change, which failed every later sweep
-  // until the checkpoint was deleted by hand (2026-12-13).
-  // --since 10 overlaps a sweep that slipped a day.
-  const resume = existsSync(join(root, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume-if-compatible'] : [];
-  if (exec(['scan-ats-full.mjs', '--since', '10', ...resume])) {
+  const ats = sweepAts(exec, root);
+  if (ats === 'failed') {
     log('sweep-ats', 'FAILED - hn, liveness and prune skipped');
     return 1;
   }
+  if (ats === 'parked') log('sweep-ats', PARKED);
   if (exec(['scan-hn.mjs'])) {
     log('sweep-hn', 'FAILED - liveness and prune skipped');
     return 1;
@@ -218,10 +246,8 @@ export async function sweep({ exec, log, root = ROOT, liveness = runLiveness }) 
   for (const name of profileNames(root)) {
     const dir = join(root, 'profiles', name);
     if (!existsSync(join(dir, 'config', 'alerts.yml'))) continue;
-    const resumeProfile = existsSync(join(dir, 'data', 'cache', 'ats-full-checkpoint.json')) ? ['--resume-if-compatible'] : [];
-    if (exec(['profiles.mjs', 'run', name, 'scan-ats-full.mjs', '--since', '10', ...resumeProfile])) {
-      log(`profile ${name} sweep-ats`, 'FAILED - continuing');
-    }
+    const own = sweepAts(argv => exec(['profiles.mjs', 'run', name, ...argv]), dir);
+    if (own !== 'ok') log(`profile ${name} sweep-ats`, own === 'parked' ? PARKED : 'FAILED - continuing');
   }
   log('sweep', 'ok');
   return 0;

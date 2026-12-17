@@ -4,9 +4,9 @@
 // own config/alerts.yml); a profile without one is a projection.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { alert, sweep, sync, tsvLog, installScript, renderStatus, statusData, home, warm, WEB } from '../runner.mjs';
 
@@ -170,9 +170,43 @@ test('sweep: liveness findings are not failures, the pending list is the pipelin
   writeFileSync(join(root, 'data', 'cache', 'ats-full-checkpoint.json'), '{}');
   const again = fakeExec(['scan-hn.mjs']);
   const l2 = fakeLog();
-  assert.equal(await sweep({ exec: again.exec, log: l2.log, root }), 1);
+  const finishing = argv => { rmSync(join(root, 'data', 'cache', 'ats-full-checkpoint.json'), { force: true }); return again.exec(argv); };
+  assert.equal(await sweep({ exec: finishing, log: l2.log, root }), 1);
   assert.deepEqual(again.calls, ['scan-ats-full.mjs --since 10 --resume-if-compatible', 'scan-hn.mjs']);
   assert.deepEqual(l2.rows, ['sweep-hn: FAILED - liveness and prune skipped']);
+});
+
+test('sweep: a parked source gets one more pass, and last week\'s checkpoint never stands in for this week', async t => {
+  const root = setup(t);
+  const cp = join(root, 'data', 'cache', 'ats-full-checkpoint.json');
+  mkdirSync(dirname(cp), { recursive: true });
+  const liveness = async () => ({ status: 0, finished: true });
+  const SCAN = 'scan-ats-full.mjs --since 10';
+  /** Runs a sweep whose nth ATS pass leaves (true) or clears (false) the checkpoint. */
+  const run = async leaves => {
+    const { exec, calls } = fakeExec();
+    const { log, rows } = fakeLog();
+    const passes = [...leaves];
+    const code = await sweep({ root, log, liveness, exec: argv => {
+      if (argv[0] === 'scan-ats-full.mjs') passes.shift() ? writeFileSync(cp, '{}') : rmSync(cp, { force: true });
+      return exec(argv);
+    } });
+    assert.equal(code, 0);
+    return { calls: calls.filter(c => c.startsWith('scan-ats-full')), rows };
+  };
+
+  const recovered = await run([true, false]);
+  assert.deepEqual(recovered, { calls: [SCAN, `${SCAN} --resume-if-compatible`], rows: ['sweep: ok'] });
+
+  const parked = await run([true, true]);
+  assert.equal(parked.calls.length, 2);
+  assert.match(parked.rows[0], /^sweep-ats: FAILED - .*rate-limited.*continuing$/);
+
+  const lastWeek = new Date(Date.now() - 6 * 86_400_000);
+  writeFileSync(cp, '{}');
+  utimesSync(cp, lastWeek, lastWeek);
+  const weekly = await run([false, false]);
+  assert.deepEqual(weekly, { calls: [`${SCAN} --resume`, SCAN], rows: ['sweep: ok'] });
 });
 
 test('sweep: a profile with its own alerts gets its own sweep after the owner, resumed if interrupted, never fatal', async t => {
