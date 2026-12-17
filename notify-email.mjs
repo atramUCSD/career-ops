@@ -8,12 +8,13 @@
  * plus anything that has since crossed into a top match band, plus the
  * postings that retired. An unchanged pipeline sends nothing.
  *
- * TWO PAYLOADS
+ * PAYLOADS
  *  1. An inline, statically-styled table in the message body. Deliberately not
  *     the artifact HTML: mail clients strip <script>, external stylesheets and
  *     CSS custom properties, so the interactive page cannot render in an inbox.
- *  2. output/pipeline-artifact.html attached whole, which opens fully
- *     interactive in a browser.
+ *  2. The same body as plain text, for clients that show no HTML.
+ *  3. With attach_artifact: true, output/pipeline-artifact.html attached whole,
+ *     which opens fully interactive in a browser. Off by default.
  *
  * WHAT IT NEVER DOES
  * Applies to anything. This path reads the pipeline and writes one email.
@@ -73,7 +74,7 @@ export const DEFAULTS = {
   min_match: 42,
   max_rows: 15,
   quiet_if_empty: true,
-  attach_artifact: true,
+  attach_artifact: false,
   artifact_url: '',
   // Base URLs of the local web dashboard and the Cloudflare phone board. Either
   // one set adds links into that app; the local one also adds the follow-ups
@@ -184,10 +185,10 @@ function rowsTable(rows, max) {
   <td style="${cell};font-weight:700;font-size:17px;color:${BAND_COLOR[r.cbBand] || '#4a6068'};white-space:nowrap">${r.cb}</td>
   <td style="${cell}"><a href="${esc(r.u)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(r.c)}</a><br>
     <span style="color:#12242c">${esc(r.t)}</span></td>
-  <td style="${cell};color:#74898f;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${r.age === null ? 'no date' : r.age + 'd'}</td>
+  <td style="${cell};color:#5e7278;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${r.age === null ? 'no date' : r.age + 'd'}</td>
 </tr>`).join('');
   const more = rows.length > shown.length
-    ? `<tr><td colspan="3" style="${cell};color:#74898f;font-size:12.5px">+ ${rows.length - shown.length} more in the attached snapshot</td></tr>`
+    ? `<tr><td colspan="3" style="${cell};color:#5e7278;font-size:12.5px">+ ${rows.length - shown.length} more in your pipeline</td></tr>`
     : '';
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">
 <tr><th style="${head}">Match</th><th style="${head}">Company &amp; role</th><th style="${head}">Where / age</th></tr>
@@ -229,12 +230,12 @@ function prunedSection(pruned, max, h) {
   for (const e of pruned) counts[e.kind] = (counts[e.kind] || 0) + 1;
   const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
   const rows = pruned.slice(0, max).map(e => `<tr>
-  <td style="${cell}"><a href="${esc(e.url)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(e.company || e.url)}</a><br><span style="color:#74898f;font-size:12.5px">${esc(e.role || '')}</span></td>
-  <td style="${cell};color:#74898f;font-size:12.5px">${esc(e.reason || e.kind)}</td>
+  <td style="${cell}"><a href="${esc(e.url)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(e.company || e.url)}</a><br><span style="color:#5e7278;font-size:12.5px">${esc(e.role || '')}</span></td>
+  <td style="${cell};color:#5e7278;font-size:12.5px">${esc(e.reason || e.kind)}</td>
 </tr>`).join('');
-  const more = pruned.length > max ? `<tr><td colspan="2" style="${cell};color:#74898f;font-size:12.5px">+ ${pruned.length - max} more in data/pruned-log.tsv</td></tr>` : '';
+  const more = pruned.length > max ? `<tr><td colspan="2" style="${cell};color:#5e7278;font-size:12.5px">+ ${pruned.length - max} more in data/pruned-log.tsv</td></tr>` : '';
   return h(`Left your inbox since the last alert — ${pruned.length}`)
-    + `<p style="margin:0 0 6px;font-size:13px;color:#74898f">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>`
+    + `<p style="margin:0 0 6px;font-size:13px;color:#5e7278">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>`
     + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${rows}${more}</table>`;
 }
 
@@ -358,7 +359,7 @@ function skillsSection({ found, read, top }, weekStart, h) {
   const gaps = top.filter(c => !c.have).slice(0, 3);
   return [
     h(`Skills in this week's postings`),
-    `<p style="margin:0 0 8px;font-size:13px;color:#74898f">From ${read} description${read === 1 ? '' : 's'} read of ${found} posting${found === 1 ? '' : 's'} found since ${esc(weekStart)}. The number is how many named the skill. <span style="color:#0f6f6b">Teal</span>: on your CV · <span style="color:#8a5a14">amber</span>: not on it.</p>`,
+    `<p style="margin:0 0 8px;font-size:13px;color:#5e7278">From ${read} description${read === 1 ? '' : 's'} read of ${found} posting${found === 1 ? '' : 's'} found since ${esc(weekStart)}. The number is how many named the skill. <span style="color:#0f6f6b">Teal</span>: on your CV · <span style="color:#8a5a14">amber</span>: not on it.</p>`,
     `<p style="margin:0;line-height:1.5">${top.map(chip).join('')}</p>`,
     gaps.length
       ? `<p style="margin:6px 0 0;font-size:13.5px">Most asked for and not on your CV: ${gaps.map(c => `<b>${esc(c.name)}</b> (${c.n})`).join(', ')}.</p>`
@@ -373,7 +374,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   // The phone board has no per-posting route, only its two hash views.
   const cloud = cfg.cloud_url ? cfg.cloud_url.replace(/[#/]+$/, '') : '';
   const out = [];
-  out.push(`<p style="margin:0 0 4px;font-size:13px;color:#74898f">career-ops · ${date} · ${model.rows.length} pending across ${new Set(model.rows.map(r => r.c)).size} companies</p>`);
+  out.push(`<p style="margin:0 0 4px;font-size:13px;color:#5e7278">career-ops · ${date} · ${model.rows.length} pending across ${new Set(model.rows.map(r => r.c)).size} companies</p>`);
   if (fresh.length) {
     out.push(h(`New since the last alert — ${fresh.length}`));
     out.push(rowsTable([...fresh].sort((a, b) => b.cb - a.cb), cfg.max_rows));
@@ -394,7 +395,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   }
   if (expiring.length) {
     out.push(h(`Leaves your inbox within ${cfg.expiring_warn_days} days — ${expiring.length}`));
-    out.push(`<p style="margin:0 0 6px;font-size:13px;color:#74898f">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
+    out.push(`<p style="margin:0 0 6px;font-size:13px;color:#5e7278">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
     out.push(rowsTable(expiring, cfg.max_rows));
   }
   if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h));
@@ -408,9 +409,9 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
     out.push(h(`Follow-ups due — ${due.length}`));
     out.push(`<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${due.slice(0, 5).map(e => `<tr>
-  <td style="${cell}"><b>${esc(e.company)}</b><br><span style="color:#74898f;font-size:12.5px">${esc(e.role)}</span></td>
+  <td style="${cell}"><b>${esc(e.company)}</b><br><span style="color:#5e7278;font-size:12.5px">${esc(e.role)}</span></td>
   <td style="${cell};white-space:nowrap;color:${e.urgency === 'urgent' ? '#a04f2a' : '#9a7420'}">${e.urgency === 'urgent' ? 'they replied' : 'overdue'} · ${e.daysSinceApplication}d</td>
-</tr>`).join('')}${due.length > 5 ? `<tr><td colspan="2" style="${cell};color:#74898f;font-size:12.5px">+ ${due.length - 5} more</td></tr>` : ''}</table>`);
+</tr>`).join('')}${due.length > 5 ? `<tr><td colspan="2" style="${cell};color:#5e7278;font-size:12.5px">+ ${due.length - 5} more</td></tr>` : ''}</table>`);
     if (app) out.push(`<p style="margin:8px 0 0;font-size:13.5px">${link(app('/followups'), 'Draft and log them in Follow-ups')}</p>`);
   }
   out.push(h('Snapshot'));
@@ -425,51 +426,70 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   if (desk.length || phone.length) {
     out.push(h('Open the full app'));
     out.push(`<p style="margin:0;font-size:14px;line-height:1.9">${[
-      desk.length ? `<span style="color:#74898f">At the desk</span>&nbsp; ${desk.join(' · ')}` : '',
-      phone.length ? `<span style="color:#74898f">On the phone</span>&nbsp; ${phone.join(' · ')}` : '',
+      desk.length ? `<span style="color:#5e7278">At the desk</span>&nbsp; ${desk.join(' · ')}` : '',
+      phone.length ? `<span style="color:#5e7278">On the phone</span>&nbsp; ${phone.join(' · ')}` : '',
     ].filter(Boolean).join('<br>')}</p>`);
   }
-  out.push(`<p style="margin:20px 0 0;font-size:12px;color:#74898f;line-height:1.6">
+  out.push(`<p style="margin:20px 0 0;font-size:12px;color:#5e7278;line-height:1.6">
     Match is 100 × eligibility × fit × timing, read from the posting's own description — a prior on
     what is worth reading, not a fit score and not a verdict. A 0 means a hard gate fired (clearance,
-    years, degree, comp floor) and the full page names which. Approved Greenhouse packets on Review
+    years, degree, comp floor) and the pipeline page names which. Approved Greenhouse packets on Review
     are submitted from your PC; everything else you submit by hand.</p>`);
   return wrap(out.join('\n'));
 }
 
 const b64 = s => Buffer.from(s, 'utf-8').toString('base64').replace(/(.{76})/g, '$1\r\n');
 
-/** RFC 5322 message: HTML body, optional artifact attachment. */
+/**
+ * The text/plain alternative, derived from the HTML body so the two cannot drift.
+ * ponytail: handles only the markup composeBody and apply-runner/chain.mjs write,
+ * where scraped text is already escaped; use a real converter for anything else.
+ */
+export function htmlToText(html) {
+  return html
+    .replace(/\s+/g, ' ')
+    .replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g, (_, href, label) => (label === href ? href : `${label} (${href})`))
+    .replace(/<tr>(.*?)<\/tr>/g, (_, row) => row.split(/<\/t[dh]>/).map(c => c.replace(/<br>/g, ' · ').trim()).filter(Boolean).join(' | ') + '\n')
+    .replace(/<\/span><span/g, '</span> · <span')
+    .replace(/<li>/g, '- ')
+    .replace(/<br>|<\/li>/g, '\n')
+    .replace(/<\/(?:p|h2|table|ul)>/g, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    .split('\n').map(l => l.replace(/ +/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim() + '\n';
+}
+
+/** RFC 5322 message: the body as plain text and HTML, optional artifact attachment. */
 export function encodeMime({ to, subject, html, attachment }) {
-  const boundary = 'careerops-' + subject.replace(/\W+/g, '').slice(0, 12) + '-b';
-  const head = [
+  const stem = 'careerops-' + subject.replace(/\W+/g, '').slice(0, 12);
+  const part = (type, content, ...extra) => [`Content-Type: ${type}`, ...extra, 'Content-Transfer-Encoding: base64', '', b64(content)].join('\r\n');
+  const multipart = (kind, boundary, parts) => [
+    `Content-Type: multipart/${kind}; boundary="${boundary}"`,
+    '',
+    ...parts.flatMap(p => [`--${boundary}`, p]),
+    `--${boundary}--`,
+    '',
+  ].join('\r\n');
+  // Plain text first: a client shows the last alternative it can render.
+  const body = multipart('alternative', `${stem}-a`, [
+    part('text/plain; charset="UTF-8"', htmlToText(html)),
+    part('text/html; charset="UTF-8"', html),
+  ]);
+  return [
     `To: ${to}`,
     // RFC 2047 only when needed. The subject carries an em dash, so in
     // practice this branch is taken — the ASCII path exists so a subject that
     // does not need encoding stays readable in the .eml preview.
     `Subject: ${/^[\x20-\x7e]*$/.test(subject) ? subject : `=?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`}`,
     'MIME-Version: 1.0',
-  ];
-  if (!attachment) {
-    return [...head, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64(html)].join('\r\n');
-  }
-  return [
-    ...head,
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
-    '',
-    `--${boundary}`,
-    'Content-Type: text/html; charset="UTF-8"',
-    'Content-Transfer-Encoding: base64',
-    '',
-    b64(html),
-    `--${boundary}`,
-    `Content-Type: text/html; charset="UTF-8"; name="${attachment.name}"`,
-    `Content-Disposition: attachment; filename="${attachment.name}"`,
-    'Content-Transfer-Encoding: base64',
-    '',
-    b64(attachment.content),
-    `--${boundary}--`,
-    '',
+    attachment
+      ? multipart('mixed', `${stem}-b`, [
+        body,
+        part(`text/html; charset="UTF-8"; name="${attachment.name}"`, attachment.content, `Content-Disposition: attachment; filename="${attachment.name}"`),
+      ])
+      : body,
   ].join('\r\n');
 }
 

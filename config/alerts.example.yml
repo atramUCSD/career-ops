@@ -17,7 +17,7 @@ alerts:
 
   # Only postings scoring at or above this appear in the mail. 42 is the
   # "strong" band floor; 0 sends every new posting. Everything is on the
-  # attached page regardless — this filters the mail, not the pipeline.
+  # pipeline page regardless — this filters the mail, not the pipeline.
   min_match: 42
 
   # Rows per table. Overflow is reported as a count, not dropped silently.
@@ -27,14 +27,14 @@ alerts:
   # proof-of-life message instead.
   quiet_if_empty: true
 
-  # Attach output/pipeline-artifact.html (~400KB, self-contained, opens
+  # Attach output/pipeline-artifact.html (~2MB, self-contained, opens
   # interactive in a browser). The inline table in the message body is a
   # separate static rendering — mail clients strip the page's script and CSS.
-  attach_artifact: true
+  attach_artifact: false
 
   # Link to the published artifact. Optional: a scheduled node run cannot
   # republish it, so this points at the last version published from a Claude
-  # session and may lag the attachment.
+  # session and may lag the current run.
   artifact_url: ""
 
   # Links into the full app. dashboard_url is the local web dashboard

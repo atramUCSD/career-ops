@@ -4,7 +4,7 @@
 // Nothing here touches the network. sendRaw is exercised against a stub fetch.
 import { pass, fail } from './helpers.mjs';
 import {
-  diffRows, subjectFor, encodeMime, toBase64Url, composeBody, composeRun, DEFAULTS,
+  diffRows, subjectFor, encodeMime, htmlToText, toBase64Url, composeBody, composeRun, DEFAULTS,
   BAND_COLOR, loadConfig, weekStartOf, weekTop, cvSkillTerms, termPattern, weekSkills,
 } from '../notify-email.mjs';
 import { createHash } from 'node:crypto';
@@ -84,6 +84,18 @@ mime.includes('Content-Disposition: attachment; filename="pipeline-artifact.html
   ? pass('the snapshot is attached by filename')
   : fail('attachment disposition missing');
 
+const bare = encodeMime({ to: 'me@example.com', subject: 'x', html: '<p>hi &amp; bye</p>' });
+const types = (m) => [...m.matchAll(/^Content-Type: ([\w/]+)/gm)].map((x) => x[1]).join();
+types(bare) === 'multipart/alternative,text/plain,text/html'
+  && types(mime) === 'multipart/mixed,multipart/alternative,text/plain,text/html,text/html'
+  && bare.includes(Buffer.from('hi & bye\n').toString('base64')) && bare.trimEnd().endsWith('--careerops-x-a--')
+  ? pass('every message carries plain text before HTML, and the attachment sits outside the pair')
+  : fail(`MIME structure: ${types(bare)} / ${types(mime)}`);
+
+DEFAULTS.attach_artifact === false
+  ? pass('the snapshot is not attached unless the config asks for it')
+  : fail('attach_artifact defaults to on');
+
 // The body must survive a client that strips <style>, so it cannot rely on one.
 const html = composeBody({
   fresh: [a], upgraded: [], cfg: { ...DEFAULTS, artifact_url: 'https://claude.ai/x' }, date: '2026-08-21',
@@ -104,6 +116,17 @@ composeBody({
 }).includes('Beta &lt;script&gt;')
   ? pass('scraped text is escaped in the mail body')
   : fail('a company name went into the body unescaped');
+
+{
+  const text = htmlToText(composeBody({
+    fresh: [row({ u: 'https://x.test/1?a=1&b=2', c: 'R&D <b>Co</b>' })], upgraded: [], cfg: { ...DEFAULTS, max_rows: 1 },
+    date: '2026-08-21', model: { rows: [], expired: { count: 0 } },
+  }));
+  text.includes('78 | R&D <b>Co</b> (https://x.test/1?a=1&b=2) · Frontend Engineer | San Diego · 3d\n')
+    && !/style=|<\/|&amp;|&nbsp;|\n{3}/.test(text.replace('<b>Co</b>', ''))
+    ? pass('the plain-text part keeps each row on one line with its link, unescaped')
+    : fail(`plain text: ${JSON.stringify(text.slice(0, 400))}`);
+}
 
 // App links are opt-in: a profile layer mailed to someone without this
 // machine's dashboard must get no localhost links.
