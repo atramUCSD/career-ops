@@ -254,6 +254,36 @@ sent === 'm1'
   ? pass('a successful send returns the message id')
   : fail('send did not return an id');
 
+// A blip must not cost a 12-hour run, and a request that may have gone out must not be repeated.
+{
+  const waits = [];
+  const sleep = async (ms) => { waits.push(ms); };
+  const replies = (...list) => {
+    let sends = 0;
+    return { count: () => sends, fetchFn: async (u) => {
+      if (u.includes('token')) return okToken();
+      const r = list[Math.min(sends++, list.length - 1)];
+      if (r instanceof Error) throw r;
+      return { ok: r < 300, status: r, text: async () => JSON.stringify({ id: 'm2' }) };
+    } };
+  };
+  const netError = (code) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+  const blip = replies(netError('ENOTFOUND'), 503, 200);
+  const id = await sendRaw('x', { env, sleep, fetchFn: blip.fetchFn });
+  id === 'm2' && blip.count() === 3 && waits.length === 2
+    ? pass('a DNS failure and a 503 are retried, then the mail goes out')
+    : fail(`retry: id ${id}, sends ${blip.count()}, waits ${waits}`);
+
+  const down = replies(503);
+  const dropped = replies(netError('ECONNRESET'));
+  const refused = replies(403);
+  const errs = [];
+  for (const r of [down, dropped, refused]) await sendRaw('x', { env, sleep, fetchFn: r.fetchFn }).catch((e) => errs.push(e));
+  errs.length === 3 && down.count() === 4 && dropped.count() === 1 && refused.count() === 1
+    ? pass('retries are bounded, and a dropped connection or a 403 is not repeated')
+    : fail(`bounds: ${errs.length} errors, sends ${[down, dropped, refused].map((r) => r.count())}`);
+}
+
 // ── band ids stay in sync with the scorer ────────────────────────────────────
 // The mailer paints and counts by band id. When callback-score renamed its
 // bands, nothing here noticed, because every fixture above supplies its own
