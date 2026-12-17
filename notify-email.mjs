@@ -525,7 +525,7 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
     // A shortlist that will not parse makes prune move nothing but expired rows,
     // so nothing is about to age out either.
     if (keep) {
-      // Rows at prune-pipeline's SHIELD_FIT or above never age out, so they are not about to leave.
+      // Premier rows never age out (prune-pipeline's shield), so they are not about to leave.
       const pipe = join(root, 'data/pipeline.md');
       if (existsSync(pipe)) for (const url of shieldedUrls(readFileSync(pipe, 'utf-8'), readFitTargets(getProfilePath(root)))) keep.add(url);
       expiring = expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {

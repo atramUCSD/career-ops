@@ -230,7 +230,7 @@ extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Proce
 
 // ── strong matches never age out ──
 {
-  const { buildPolicy, rowFit, shieldedUrls, SHIELD_FIT } = await import('../prune-pipeline.mjs');
+  const { buildPolicy, readFitTargets, rowFit, shieldedUrls } = await import('../prune-pipeline.mjs');
   const { fitTargetsFromProfile } = await import('../lib/inbox-rank.mjs');
   const targets = fitTargetsFromProfile({});
   const today = '2026-12-15';
@@ -252,12 +252,12 @@ extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Proce
   const plan = planPrune(text, new Map(), { today, policy: buildPolicy({ firstSeen: old, maxAgeDays: 14, today, targets }) });
   const movedUrls = plan.moved.map((m) => m.url);
   movedUrls.includes(WEAK) && movedUrls.includes(STRONG_BAND) && !movedUrls.includes(STRONG)
-    ? pass(`a row at fit ${SHIELD_FIT}+ outlives the age-out; fit 3 and below still go`)
+    ? pass('a Premier row outlives the age-out; fit 3 and below still go')
     : fail(`shield wrong: moved ${movedUrls.join(', ')}`);
   const noTargets = planPrune(text, new Map(), { today, policy: buildPolicy({ firstSeen: old, maxAgeDays: 14, today }) });
   noTargets.moved.some((m) => m.url === STRONG)
     ? pass('without fit targets the age-out behaves as before')
-    : fail('a missing profile still shielded rows');
+    : fail('rows were shielded with no fit targets');
   rowFit(` | Gamma | rank: 5/5 — not a label here | Remote`, targets) !== 5
     ? pass('a rank: cell in the role position is the title, as the inbox reads it')
     : fail('rowFit read a role cell as a rank label');
@@ -265,4 +265,24 @@ extraSection.text.indexOf(`- [x] ${DEAD}`) > extraSection.text.indexOf('## Proce
   shielded.has(normalizeUrlForDedup(STRONG)) && shielded.size === 1
     ? pass('shieldedUrls lists only strong pending rows, never Processed ones')
     : fail(`shieldedUrls: ${[...shielded].join(', ')}`);
+
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'prune-profile-'));
+  const origErr = console.error;
+  const errors = [];
+  console.error = (m) => errors.push(m);
+  try {
+    const broken = join(dir, 'broken.yml');
+    writeFileSync(broken, 'candidate: [unclosed\n');
+    const missing = readFitTargets(join(dir, 'absent.yml'));
+    const quietOnMissing = errors.length === 0;
+    shieldedUrls(text, missing).size === 1 && quietOnMissing && readFitTargets(broken) === null && errors.length === 1
+      ? pass('a missing profile is an empty one and keeps the shield; a broken one turns it off and says so')
+      : fail(`profile states: missing ${JSON.stringify(missing)}, errors ${errors.join(' / ')}`);
+  } finally {
+    console.error = origErr;
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

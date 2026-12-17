@@ -53,6 +53,8 @@ import { localToday } from './lib/local-today.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 import { fitTargetsFromProfile, scorePosting } from './lib/inbox-rank.mjs';
 import { getProfilePath } from './path-resolver.mjs';
+import { parseInbox } from './web/src/lib/pipeline-table.mjs';
+import { fitBand } from './web/src/lib/inbox-bands.mjs';
 
 const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || 'data/pipeline.md';
 // One line per entry a prune moved out of Pending, so the alert digest can say
@@ -173,44 +175,30 @@ export function planPrune(text, dead, { staleDays = null, today, keep = new Set(
 }
 
 /**
- * The --location / --max-age check. `rest` is the row after the URL:
- * ` | company | title | location | …`. The location filter is called the way
- * scan.mjs calls it, so a row with no location falls back to the URL's hint.
- */
-// The inbox's Premier band (web/src/lib/inbox-bands.mjs). The Strong floor (3) would
-// have kept nearly half the pending list from ever aging out.
-export const SHIELD_FIT = 4;
-
-const LABELED_CELL = /^(posted|trust|yrs|note|rank):\s(.*)$/i;
-
-/**
  * The inbox's fit score (0-5) for a pending row, from the text after its URL, or
- * null when nothing scores. Cells are read as web/src/lib/pipeline-table.mjs
- * parseInbox reads them: company and role are the two cells after the URL, and
- * from the third on a `label:` cell is a label, not location or pay.
+ * null when nothing scores. Read and ranked by the inbox's own parser and scorer
+ * so the two views of a row cannot drift.
  */
 export function rowFit(rest, targets) {
   if (!targets) return null;
-  const cells = rest.split('|').map((c) => c.trim()).slice(1);
-  const positional = [];
-  let rankStamp = null;
-  cells.forEach((cell, i) => {
-    const label = i >= 2 ? LABELED_CELL.exec(cell) : null;
-    if (!label) positional.push(cell);
-    else if (label[1].toLowerCase() === 'rank') rankStamp = label[2].trim();
-  });
-  const fit = scorePosting({ title: positional[1] ?? '', location: positional[2] ?? '', pay: positional[3] ?? '', rankStamp }, targets);
-  return fit ? fit.score : null;
+  // parseInbox wants a whole line; the URL itself does not affect fit.
+  const [row] = parseInbox(`- [ ] https://row.invalid${rest}`);
+  return scorePosting({ title: row.role, location: row.location, pay: row.compensation, rankStamp: row.rankStamp }, targets)?.score ?? null;
 }
 
+// Premier only. The Strong floor would have kept nearly half the pending list
+// from ever aging out.
+const isShielded = (rest, targets) => fitBand(rowFit(rest, targets)) === 'premier';
+
 /**
- * Fit targets from the profile the inbox ranks against. Unreadable or absent
- * means no shield: rows age out as they did before the shield existed.
+ * Fit targets from the profile the inbox ranks against. A missing profile is an
+ * empty one, as web/src/lib/inbox-fit-profile.mjs reads it: rows a previous pass
+ * stamped still rank, so they keep their shield. One that will not load means no
+ * shield, and rows age out as they did before the shield existed.
  */
 export function readFitTargets(path) {
   try {
-    if (!existsSync(path)) return null;
-    return fitTargetsFromProfile(loadYaml(readFileSync(path, 'utf-8')));
+    return fitTargetsFromProfile(existsSync(path) ? loadYaml(readFileSync(path, 'utf-8')) : null);
   } catch (err) {
     console.error(`strong-match shield off: ${path} did not load (${err?.message || err})`);
     return null;
@@ -225,11 +213,16 @@ export function shieldedUrls(text, targets) {
   for (const line of String(text).split('\n')) {
     if (/^##\s/.test(line)) { inProcessed = PROCESSED_RE.test(line.trim()); continue; }
     const m = inProcessed ? null : line.match(PENDING_ITEM_RE);
-    if (m && (rowFit(m[2], targets) ?? -1) >= SHIELD_FIT) out.add(normalizeUrlForDedup(m[1]));
+    if (m && isShielded(m[2], targets)) out.add(normalizeUrlForDedup(m[1]));
   }
   return out;
 }
 
+/**
+ * The --location / --max-age check. `rest` is the row after the URL:
+ * ` | company | title | location | …`. The location filter is called the way
+ * scan.mjs calls it, so a row with no location falls back to the URL's hint.
+ */
 export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxAgeDays = null, today, targets = null }) {
   return (url, rest) => {
     const cells = rest.split('|').map((c) => c.trim());
@@ -240,7 +233,7 @@ export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxA
     }
     // A Premier match stays until it is skipped or scored; the age-out is for
     // the long tail the owner never got to.
-    if (maxAgeDays && (rowFit(rest, targets) ?? -1) < SHIELD_FIT) {
+    if (maxAgeDays && !isShielded(rest, targets)) {
       const found = firstSeen.get(normalizeUrlForDedup(url));
       const age = ageInDays(found, today);
       if (age !== null && age > maxAgeDays) {
