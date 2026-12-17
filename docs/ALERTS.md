@@ -20,14 +20,16 @@ A diff, never a dump. The mail carries postings that are new since the last
 alert, postings that have since reached the premier or strong match band, and the
 count of retirements. A run with nothing new sends no mail at all.
 
-Two payloads:
+What the message carries:
 
 - **The message body** — a static, inline-styled table of the top rows by reply
   odds. Deliberately not the artifact HTML: mail clients strip `<script>`,
   external stylesheets and CSS custom properties, so the interactive page cannot
   render in an inbox. The two views are different documents on purpose.
-- **The attachment** — `output/pipeline-artifact.html` whole, ~400KB,
-  self-contained, opens fully interactive in a browser.
+- **A plain-text copy** of that body, for clients that show no HTML.
+- **The attachment, off by default** — with `attach_artifact: true`,
+  `output/pipeline-artifact.html` whole, ~2MB, self-contained, opens fully
+  interactive in a browser.
 
 ## Setup
 
@@ -188,9 +190,9 @@ beats a silent scheduler.
 
 **A scheduled run cannot republish the artifact.** `Artifact` is a Claude Code
 tool, not a CLI, so a headless `node` run cannot call it. The mail therefore
-attaches a freshly built snapshot (always current) and links the last version
-published from a Claude session (may lag). Set `artifact_url` in
-`config/alerts.yml` to include the link, or leave it blank to omit it.
+links the last version published from a Claude session, which may lag. Set
+`artifact_url` in `config/alerts.yml` to include the link, or leave it blank to
+omit it. For a copy that is always current, set `attach_artifact: true`.
 
 **Links into the full app are opt-in.** `dashboard_url` (the local web
 dashboard) adds a Pipeline link under the new postings, a "Follow-ups due"

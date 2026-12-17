@@ -1361,7 +1361,7 @@ node notify-email.mjs             # send
 node notify-email.mjs --to a@b.c  # override the configured recipient
 ```
 
-New postings at or above `min_match` (`min_reply_odds` is still honoured as the pre-rewrite name), plus known postings that have since reached the premier or strong band, go into an inline-styled table in the message body; `output/pipeline-artifact.html` rides along as an attachment, because mail clients strip the page's script and CSS and it cannot render in an inbox. Settings live in `config/alerts.yml` (gitignored; copy `config/alerts.example.yml`); credentials come from `.env` via `gmail-send.mjs`, which does OAuth refresh and `messages/send` and nothing else.
+New postings at or above `min_match` (`min_reply_odds` is still honoured as the pre-rewrite name), plus known postings that have since reached the premier or strong band, go into an inline-styled table in the message body, with a plain-text copy beside it. Set `attach_artifact: true` to attach `output/pipeline-artifact.html` too: mail clients strip the page's script and CSS, so it cannot render in an inbox. Settings live in `config/alerts.yml` (gitignored; copy `config/alerts.example.yml`); credentials come from `.env` via `gmail-send.mjs`, which does OAuth refresh and `messages/send` and nothing else.
 
 Seen/strong URL state lives in `data/alert-state.json` and is written **only** after Gmail returns 2xx, so a failed send re-alerts on the next run rather than silently swallowing a day of postings. Seed once before the first real send, or that mail reports the entire existing backlog. See [ALERTS.md](ALERTS.md) for the send-scoped token and Task Scheduler registration.
 

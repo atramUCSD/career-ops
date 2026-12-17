@@ -224,7 +224,7 @@ projection to check that unmatched titles are dropped.
 | Surface | Produced by | When | Readable on a phone |
 |---|---|---|---|
 | Mail body: top rows by match, new and upgraded | `notify-email.mjs` | after each run with a change | yes, static inline HTML |
-| Mail attachment: the whole page | `build-artifact.mjs` | same mail | opens in a browser |
+| Mail attachment: the whole page | `build-artifact.mjs` | same mail, only with `attach_artifact: true` | opens in a browser |
 | Calendar event: one per posting over the stricter bar | `calendar-alert.mjs` | slot time in the profile's zone | yes |
 | Pipeline page: rows, scores, reasons, gates, funnel | `build-artifact.mjs` | each run | yes, when published as an artifact |
 | Hub: links to every profile's page | `build-hub.mjs` | each run | yes |
