@@ -418,8 +418,8 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
     const shielded = html();
     rmSync(join(root, 'config/profile.yml'));
     const bare = html();
-    /Leaves your inbox within 3 days — 1/.test(shielded) && /Leaves your inbox within 3 days — 2/.test(bare)
-      ? pass('the digest skips a fit-4+ row the shield keeps, and without a profile warns about both')
+    /Leaves your inbox within 3 days — 1/.test(shielded) && /Leaves your inbox within 3 days — 1/.test(bare)
+      ? pass('the digest skips a Premier row the shield keeps, with a profile or without one')
       : fail(`shield vs digest: with profile ${/Leaves your inbox[^<]*/.exec(shielded)?.[0]}, without ${/Leaves your inbox[^<]*/.exec(bare)?.[0]}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
