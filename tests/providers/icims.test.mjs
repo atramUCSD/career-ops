@@ -138,6 +138,17 @@ const mkCtx = (pages) => ({
   }
 }
 
+// An entry's max_pages reads a tenant deeper than the default 30 to its end.
+{
+  mkCtx.calls = [];
+  const deep = {};
+  for (let i = 0; i < 45; i++) deep[i] = page(mkCard(300 + i, `Role ${i}`));
+  const ctx = mkCtx(deep);
+  const jobs = await icims.fetch({ name: 'bigtenant', careers_url: `${ORIGIN}/jobs/search?ss=1`, max_pages: 60 }, ctx);
+  if (jobs.length === 45 && jobs.icimsTruncated === undefined) pass('max_pages on the entry reads past the default cap to the end');
+  else fail(`max_pages 60: jobs=${jobs.length} truncated=${jobs.icimsTruncated} pages=${mkCtx.calls.length}`);
+}
+
 // ── enrichDate(): detail-page JSON-LD ───────────────────────────────
 {
   const job = { title: 'X', url: `${ORIGIN}/jobs/1234/x/job`, company: 'acmefreight', location: 'US' };
