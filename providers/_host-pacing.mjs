@@ -27,8 +27,9 @@
  * Polite by construction: pacing only ever waits. It never retries a
  * challenge, never alters headers, never rotates anything.
  *
- * OFF unless portals.yml `host_pacing` sets a rate for a family (scan.mjs
- * passes that block in), so unit tests that stub fetch for Workday hosts and
+ * OFF unless portals.yml `host_pacing` sets a rate for a family, or for one
+ * hostname such as an Eightfold tenant (`careers.qualcomm.com`) whose limit no
+ * family pattern can describe (scan.mjs passes that block in), so unit tests that stub fetch for Workday hosts and
  * the other entry points keep their current timing. See
  * SUGGESTED_REQUESTS_PER_MINUTE for why it is not on by default.
  */
@@ -215,6 +216,13 @@ export function configureHostPacing(config = {}, deps = {}) {
     const rpm = resolveRequestsPerMinute(config?.[family.id]?.requests_per_minute, warn, family.id);
     if (rpm !== null) pacers.set(family.id, createPacer({ requestsPerMinute: rpm, ...clock }));
   }
+  // A key with a dot is one hostname with a budget of its own. Family ids have
+  // no dot, so the two never collide in `pacers`.
+  for (const [host, value] of Object.entries(config ?? {})) {
+    if (!host.includes('.')) continue;
+    const rpm = resolveRequestsPerMinute(value?.requests_per_minute, warn, host);
+    if (rpm !== null) pacers.set(host.toLowerCase(), createPacer({ requestsPerMinute: rpm, ...clock }));
+  }
   return Object.fromEntries([...pacers].map(([id, p]) => [id, 60_000 / p.baseIntervalMs]));
 }
 
@@ -232,6 +240,8 @@ export function hostFamily(host) {
 
 /** @returns {ReturnType<typeof createPacer>|null} The active pacer for a hostname, if pacing is on. */
 export function pacerForHost(host) {
+  const own = pacers.get(String(host || '').toLowerCase());
+  if (own) return own;
   const id = hostFamily(host);
   return id ? pacers.get(id) ?? null : null;
 }

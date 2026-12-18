@@ -30,6 +30,11 @@ import { sleep } from './_http.mjs';
 // Optional per-entry config:
 //   max_pages: 20        pagination cap per query term (default 60, hard cap 200)
 //   queries: [ui, ux]    replaces DEFAULT_QUERIES for this tenant
+//   posted_within_days: 14  sort each term newest first and stop at the first
+//                        page that reaches past this many days. A run then
+//                        reads only what is new, so a long term list fits
+//                        under a host that 429s (Qualcomm "embedded": 718
+//                        results by relevance, a page or two of new ones).
 
 const PAGE_SIZE = 10;
 const DEFAULT_MAX_PAGES = 60; // 600 postings per query term — well past any real board
@@ -105,10 +110,15 @@ export default {
     /** @type {Map<string, object>} */
     const seen = new Map();
 
+    const windowDays = Number(entry.posted_within_days);
+    const cutoffMs = Number.isFinite(windowDays) && windowDays > 0 ? Date.now() - windowDays * 86_400_000 : null;
+    const sortBy = cutoffMs === null ? 'relevance' : 'timestamp';
+
     let truncated = null;
     terms: for (const q of queries) {
-      for (let page = 0; page < maxPages; page++) {
-        const url = `${cfg.origin}/api/pcsx/search?domain=${encodeURIComponent(cfg.domain)}&query=${encodeURIComponent(q)}&start=${page * PAGE_SIZE}&sort_by=relevance`;
+      let page = 0;
+      for (; page < maxPages; page++) {
+        const url = `${cfg.origin}/api/pcsx/search?domain=${encodeURIComponent(cfg.domain)}&query=${encodeURIComponent(q)}&start=${page * PAGE_SIZE}&sort_by=${sortBy}`;
         let json = null;
         let rateLimited = null;
         for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -158,7 +168,17 @@ export default {
         // A short page is the last page — paging on wastes a request against a
         // host that 429s after nine of them.
         if (positions.length < PAGE_SIZE) break;
+        // Newest first: a page ending past the window holds everything newer.
+        const lastTs = Number(positions.at(-1)?.postedTs);
+        if (cutoffMs !== null && Number.isFinite(lastTs) && lastTs * 1000 < cutoffMs) break;
         await sleep(PAGE_DELAY_MS, ctx);
+      }
+      // Every page full up to max_pages: the term has more results than were
+      // read, and the search ranks by relevance, not by title, so a matching
+      // title can sit past the cut (Qualcomm "firmware", 2026-12-17: one at
+      // rank 299 of 300 read). Report it; a probe's one-page cap is expected.
+      if (page === maxPages && ctxCap === Infinity) {
+        truncated ??= { reason: `page cap on "${q}" at max_pages=${maxPages}` };
       }
     }
     const jobs = [...seen.values()];
