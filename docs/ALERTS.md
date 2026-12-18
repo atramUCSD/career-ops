@@ -186,6 +186,11 @@ postings as seen forever.
 A corrupt `data/alert-state.json` is treated as a first run. One noisy email
 beats a silent scheduler.
 
+A run that stops before its mail (failed scan, page or mail, or a profile's
+scan or page) sends the owner a short notice instead, through
+`notify-email.mjs --failure "<what>"`, so silence never stands for a broken
+run. The notice's own failure is logged as `failure-notice: FAILED`.
+
 Every mail lists the boards the run's scan did not read, or read only in part,
 from that run's rows in `data/portal-health.tsv`, since postings on them may be
 missing from the mail.

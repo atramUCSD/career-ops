@@ -621,10 +621,25 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   };
 }
 
+/**
+ * The short mail for a run that stopped before its alert. Silence otherwise
+ * reads the same as "nothing new" (quiet_if_empty).
+ *
+ * @param {{ what: string, when: Date }} run
+ */
+export function composeFailure({ what, when }) {
+  const date = localToday(when);
+  const time = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const html = `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;font-size:14px;line-height:1.6">
+<p style="margin:0 0 8px">The career-ops run at ${esc(time)} on ${esc(date)} stopped: ${esc(what)}.</p>
+<p style="margin:0;color:#5e7278">Nothing was marked seen, so the next alert includes everything this one would have sent. The stage rows are in data/alert-log.tsv.</p></div>`;
+  return { subject: `career-ops: the ${date} run stopped`, html };
+}
+
 // A mistyped flag here is not harmless: `--dryrun` used to fall through to a
 // real send that also advanced the alert state.
-const KNOWN_FLAGS = ['--dry-run', '--test', '--seed', '--to', '--root', '--help', '-h'];
-const VALUE_FLAGS = ['--to', '--root'];
+const KNOWN_FLAGS = ['--dry-run', '--test', '--seed', '--to', '--root', '--failure', '--help', '-h'];
+const VALUE_FLAGS = ['--to', '--root', '--failure'];
 
 const USAGE = `Usage:
   node notify-email.mjs --seed        # mark the current pipeline known, send nothing
@@ -633,6 +648,7 @@ const USAGE = `Usage:
   node notify-email.mjs               # compose and send
   node notify-email.mjs --to a@b.com  # override the configured recipient
   node notify-email.mjs --root profiles/<name>  # alert for another user layer
+  node notify-email.mjs --failure "<what>"  # mail that a run stopped (runner.mjs); --dry-run composes only
   node notify-email.mjs --help|-h     # print this usage block and exit`;
 
 async function main(argv) {
@@ -651,6 +667,23 @@ async function main(argv) {
   // person asking for that one thing now.
   if (cfg.enabled === false && !test && !dry && !seed) {
     console.log('  alerts off in config/alerts.yml — nothing sent');
+    return;
+  }
+
+  const failure = flagValue(argv, '--failure');
+  if (failure) {
+    const { subject, html } = composeFailure({ what: failure, when: new Date() });
+    const mime = encodeMime({ to: cfg.to, subject, html });
+    if (dry) {
+      const out = join(root, 'output', 'alert-failure-preview.eml');
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, mime);
+      console.log(`  dry run — ${resolve(out)}, nothing sent`);
+      return;
+    }
+    if (!cfg.to) throw new Error('no recipient: set alerts.to in config/alerts.yml');
+    const id = await sendRaw(toBase64Url(mime));
+    console.log(`  failure notice sent to ${cfg.to}${id ? ` (${id})` : ''}`);
     return;
   }
 
