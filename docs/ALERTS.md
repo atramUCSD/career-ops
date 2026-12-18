@@ -186,6 +186,10 @@ postings as seen forever.
 A corrupt `data/alert-state.json` is treated as a first run. One noisy email
 beats a silent scheduler.
 
+Every mail lists the boards the run's scan did not read, or read only in part,
+from that run's rows in `data/portal-health.tsv`, since postings on them may be
+missing from the mail.
+
 ## Known limitation
 
 **A scheduled run cannot republish the artifact.** `Artifact` is a Claude Code
@@ -200,7 +204,12 @@ digest from the same cadence math as the Follow-ups page, and a row of links
 to the dashboard's pages, labelled as in its nav. `cloud_url` (the Cloudflare
 phone board) adds its Board and Postings views, and puts the Postings link
 first under the new postings, since the dashboard link only works at the
-desk. The board has no per-posting route, so neither app gets a per-row link.
+desk. When Tailscale is running, the dashboard is reachable from the phone
+through Tailscale Serve, so every dashboard link uses the machine's tailnet
+name, each posting's company opens it on the dashboard
+(`/pipeline?focus=<posting url>`, with Shortlist, Skip and Score), a small
+"posting" link keeps the employer's page, and the Cloudflare links are left
+out. Without Tailscale the links fall back to `dashboard_url` and `cloud_url`.
 A digest that fails to read the tracker is logged as `followups digest
 FAILED` and dropped; the mail still goes out. A profile layer's mail leaves both blank, because its
 reader cannot reach this machine. The digest uses the owner's follow-up

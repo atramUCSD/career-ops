@@ -49,6 +49,7 @@ import { canonicalize, extractSkills, JS_NOTICE } from './skill-extract.mjs';
 import { knownSkillsText } from './upskill.mjs';
 import { parseShortlist, readFirstSeen, readFitTargets, shieldedUrls } from './prune-pipeline.mjs';
 import { normalizeUrlForDedup } from './scan.mjs';
+import { tailnetHost } from './web/src/lib/tailnet-host.mjs';
 
 // The scheduled path (scripts/alert.cmd under Task Scheduler) runs with a
 // minimal environment and sources nothing, so without this the three GMAIL_*
@@ -177,14 +178,14 @@ export const BAND_COLOR = Object.fromEntries(BANDS.map((b, i) => [b.id, BAND_RAM
  * blocks, custom properties and class selectors, so the page's stylesheet is
  * of no use here and the two views are intentionally different documents.
  */
-function rowsTable(rows, max) {
+function rowsTable(rows, max, focus = null) {
   const shown = rows.slice(0, max);
   const cell = 'padding:8px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
   const head = 'padding:7px 10px;border-bottom:1px solid #c2cdcf;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#4a6068;text-align:left';
   const body = shown.map(r => `<tr>
   <td style="${cell};font-weight:700;font-size:17px;color:${BAND_COLOR[r.cbBand] || '#4a6068'};white-space:nowrap">${r.cb}</td>
-  <td style="${cell}"><a href="${esc(r.u)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(r.c)}</a><br>
-    <span style="color:#12242c">${esc(r.t)}</span></td>
+  <td style="${cell}"><a href="${esc(focus ? focus(r.u) : r.u)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(r.c)}</a><br>
+    <span style="color:#12242c">${esc(r.t)}</span>${focus ? ` <a href="${esc(r.u)}" style="color:#5e7278;font-size:12.5px">posting</a>` : ''}</td>
   <td style="${cell};color:#5e7278;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${r.age === null ? 'no date' : r.age + 'd'}</td>
 </tr>`).join('');
   const more = rows.length > shown.length
@@ -237,6 +238,43 @@ function prunedSection(pruned, max, h) {
   return h(`Left your inbox since the last alert — ${pruned.length}`)
     + `<p style="margin:0 0 6px;font-size:13px;color:#5e7278">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>`
     + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${rows}${more}</table>`;
+}
+
+const UNREAD_LABEL = {
+  rate_limit: 'rate-limited', rate_limited: 'rate-limited', network: 'network error', server: 'server error',
+  auth: 'refused', slug_gone: 'board gone', unknown: 'error', unverified_zero: 'no answer',
+};
+
+/**
+ * Boards the last scan did not read, or read only in part, from its rows in
+ * data/portal-health.tsv (one row per board per run, all with the run's
+ * timestamp). A posting on one of them may be missing from the mail, which the
+ * mail used to leave unsaid.
+ *
+ * @param {string} tsv
+ * @returns {{ failed: { company: string, why: string }[], partial: string[] }}
+ */
+export function unreadSources(tsv) {
+  const rows = String(tsv || '').split(/\r?\n/).slice(1).filter(Boolean).map(line => line.split('\t'));
+  const last = rows.reduce((max, r) => (r[0] > max ? r[0] : max), '');
+  const failed = [];
+  const partial = [];
+  for (const [when, company, status] of rows) {
+    if (when !== last || !company) continue;
+    if (status === 'partial') partial.push(company);
+    else if (UNREAD_LABEL[status]) failed.push({ company, why: UNREAD_LABEL[status] });
+  }
+  return { failed, partial };
+}
+
+function sourcesSection({ failed, partial }, h) {
+  const parts = [
+    failed.length ? `<b>Not read:</b> ${failed.map(f => `${esc(f.company)} (${f.why})`).join(', ')}.` : '',
+    partial.length ? `<b>Partly read:</b> ${partial.map(esc).join(', ')}.` : '',
+  ].filter(Boolean);
+  return h(`Sources not fully read this run — ${failed.length + partial.length}`)
+    + `<p style="margin:0;font-size:13.5px;line-height:1.6">${parts.join('<br>')}</p>`
+    + `<p style="margin:6px 0 0;font-size:12.5px;color:#5e7278">Postings on these boards may be missing above. The next run tries them again.</p>`;
 }
 
 /**
@@ -367,21 +405,28 @@ function skillsSection({ found, read, top }, weekStart, h) {
   ].join('\n');
 }
 
-export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [] }) {
+export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [], tailnet = '', sources = null }) {
   const wrap = s => `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;background:#ffffff;padding:4px">${s}</div>`;
   const h = t => `<h2 style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#4a6068;margin:22px 0 8px">${t}</h2>`;
-  const app = cfg.dashboard_url ? path => cfg.dashboard_url.replace(/\/+$/, '') + path : null;
+  // With Tailscale up, the dashboard answers on the phone too, through Serve on
+  // the machine's tailnet name, so every link goes there and each posting opens
+  // on its own with Shortlist, Skip and Score (/pipeline?focus=). The Cloudflare
+  // board is then left out: it is a copy that only a sync keeps current.
+  // Without Tailscale the mail keeps the loopback and Cloudflare links.
+  const base = tailnet ? `https://${tailnet}` : cfg.dashboard_url ? cfg.dashboard_url.replace(/\/+$/, '') : '';
+  const app = base ? path => base + path : null;
+  const focus = tailnet ? url => `${base}/pipeline?focus=${encodeURIComponent(url)}` : null;
   // The phone board has no per-posting route, only its two hash views.
-  const cloud = cfg.cloud_url ? cfg.cloud_url.replace(/[#/]+$/, '') : '';
+  const cloud = !tailnet && cfg.cloud_url ? cfg.cloud_url.replace(/[#/]+$/, '') : '';
   const out = [];
   out.push(`<p style="margin:0 0 4px;font-size:13px;color:#5e7278">career-ops · ${date} · ${model.rows.length} pending across ${new Set(model.rows.map(r => r.c)).size} companies</p>`);
   if (fresh.length) {
     out.push(h(`New since the last alert — ${fresh.length}`));
-    out.push(rowsTable([...fresh].sort((a, b) => b.cb - a.cb), cfg.max_rows));
+    out.push(rowsTable([...fresh].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus));
   }
   if (upgraded.length) {
     out.push(h(`Now a top match — ${upgraded.length}`));
-    out.push(rowsTable([...upgraded].sort((a, b) => b.cb - a.cb), cfg.max_rows));
+    out.push(rowsTable([...upgraded].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus));
   }
   if (!fresh.length && !upgraded.length) {
     out.push(`<p style="margin:16px 0">No new postings this run.</p>`);
@@ -396,13 +441,13 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   if (expiring.length) {
     out.push(h(`Leaves your inbox within ${cfg.expiring_warn_days} days — ${expiring.length}`));
     out.push(`<p style="margin:0 0 6px;font-size:13px;color:#5e7278">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
-    out.push(rowsTable(expiring, cfg.max_rows));
+    out.push(rowsTable(expiring, cfg.max_rows, focus));
   }
   if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h));
   // After the run's own news, so a quiet run says so before repeating the week.
   if (week.length) {
     out.push(h(`Best of this week (since ${esc(weekStart)}) — ${week.length}`));
-    out.push(rowsTable(week, cfg.max_rows));
+    out.push(rowsTable(week, cfg.max_rows, focus));
   }
   if (skills?.top.length) out.push(skillsSection(skills, weekStart, h));
   if (due.length) {
@@ -414,6 +459,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
 </tr>`).join('')}${due.length > 5 ? `<tr><td colspan="2" style="${cell};color:#5e7278;font-size:12.5px">+ ${due.length - 5} more</td></tr>` : ''}</table>`);
     if (app) out.push(`<p style="margin:8px 0 0;font-size:13.5px">${link(app('/followups'), 'Draft and log them in Follow-ups')}</p>`);
   }
+  if (sources && sources.failed.length + sources.partial.length) out.push(sourcesSection(sources, h));
   out.push(h('Snapshot'));
   out.push(`<p style="margin:0;font-size:14px;line-height:1.6">
     ${BANDS.filter(b => b.id !== 'blocked').map(b =>
@@ -426,7 +472,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   if (desk.length || phone.length) {
     out.push(h('Open the full app'));
     out.push(`<p style="margin:0;font-size:14px;line-height:1.9">${[
-      desk.length ? `<span style="color:#5e7278">At the desk</span>&nbsp; ${desk.join(' · ')}` : '',
+      desk.length ? `<span style="color:#5e7278">${tailnet ? 'Desk or phone' : 'At the desk'}</span>&nbsp; ${desk.join(' · ')}` : '',
       phone.length ? `<span style="color:#5e7278">On the phone</span>&nbsp; ${phone.join(' · ')}` : '',
     ].filter(Boolean).join('<br>')}</p>`);
   }
@@ -500,7 +546,7 @@ export const toBase64Url = mime =>
  * Compose the run. Pure enough to test: it reads the repo but sends nothing
  * and writes nothing. `send` is a separate step on purpose.
  */
-export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = null, test = false } = {}) {
+export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = null, test = false, tailnet = null } = {}) {
   const config = cfg || loadConfig(root);
   const m = model || buildModel({ root, now });
   const state = loadState(root);
@@ -555,7 +601,15 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
     const log = join(root, 'data/pruned-log.tsv');
     if (existsSync(log)) pruned = prunedSince(readFileSync(log, 'utf-8'), state.lastRun || '');
   } catch (e) { console.error(`inbox age-out digest FAILED - ${e.message}`); }
-  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned });
+  // Like the digest, optional: a health file it cannot read must not cost the alert.
+  let sources = null;
+  try {
+    const health = join(root, 'data/portal-health.tsv');
+    if (existsSync(health)) sources = unreadSources(readFileSync(health, 'utf-8'));
+  } catch (e) { console.error(`source health FAILED - ${e.message}`); }
+  // Only a mail that already links into the dashboard moves to its tailnet name.
+  const tail = config.dashboard_url ? (tailnet ?? tailnetHost()) : '';
+  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned, tailnet: tail, sources });
   return {
     quiet,
     subject,
