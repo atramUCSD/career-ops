@@ -1215,15 +1215,20 @@ export default {
     let budgetExhausted = false;
 
     // See WORKDAY_SOFT_BUDGET_MS. A probe asks for one page and never needs it.
+    // An entry's own `time_budget_s` overrides it for one big tenant (Leidos,
+    // ~2,000 postings, ran out at 240 s on every run in December 2026) without
+    // slowing the cut-off for the rest of the sweep.
     const startedAt = Date.now();
-    const deadlineAt = startedAt + WORKDAY_SOFT_BUDGET_MS;
+    const ownBudget = Number(entry?.time_budget_s);
+    const budgetMs = Number.isFinite(ownBudget) && ownBudget > 0 ? ownBudget * 1000 : WORKDAY_SOFT_BUDGET_MS;
+    const deadlineAt = startedAt + budgetMs;
     // Retries stop at the soft deadline too: a 429 ladder started at 239s could
     // otherwise wait out its backoffs past the watchdog.
     const pagePolicy = ctxCap === Infinity ? { ...RETRY_POLICY, deadlineAt } : RETRY_POLICY;
     let timeBudgetHit = false;
     const overTimeBudget = () => {
       if (ctxCap !== Infinity) return false;
-      if (!timeBudgetHit && Date.now() - startedAt >= WORKDAY_SOFT_BUDGET_MS) timeBudgetHit = true;
+      if (!timeBudgetHit && Date.now() - startedAt >= budgetMs) timeBudgetHit = true;
       return timeBudgetHit;
     };
     // The board watchdog (scan-ats-full.mjs boardScope) aborts the scope when
@@ -1589,7 +1594,7 @@ export default {
         // can be edited to fix it, and the count that matters is what the split
         // recovered on top of the ceiling.
         const short = timeBudgetHit
-          ? ` (still incomplete: stopped at the ${Math.round(WORKDAY_SOFT_BUDGET_MS / 1000)}s time budget)`
+          ? ` (still incomplete: stopped at the ${Math.round(budgetMs / 1000)}s time budget)`
           : splitIncomplete || budgetExhausted ? ' (still incomplete)' : '';
         console.error(`⚠️  workday: ${entry.name} offset-clamped at ${WORKDAY_OFFSET_CEILING} — recovered ${jobs.length} jobs via ${slicesSpent} facet slices${short}`);
       }
@@ -1721,7 +1726,7 @@ export default {
         if (isUnresolvedMultiLocation(job.location)) job.locationUnresolved = true;
       }
       if (allPlaceholders.length > 0) {
-        const stopCause = stoppedByTime ? `${Math.round(WORKDAY_SOFT_BUDGET_MS / 1000)}s time budget` : `${MAX_DETAIL_REQUESTS}-request cap`;
+        const stopCause = stoppedByTime ? `${Math.round(budgetMs / 1000)}s time budget` : `${MAX_DETAIL_REQUESTS}-request cap`;
         const capped = pending.length > attempted ? `, ${pending.length - attempted} left unresolved by the ${stopCause}` : '';
         const unreadable = failed - gone > 0 ? `, ${failed - gone} detail document(s) unreadable` : '';
         const removed = gone > 0 ? `, ${gone} posting(s) no longer listed (404)` : '';

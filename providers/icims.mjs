@@ -17,8 +17,11 @@ import { decodeEntities } from './_html-entities.mjs';
 import { closesAtIso } from '../lib/posting-close.mjs';
 
 // ~20 postings/page → 30 pages covers 600 postings; tenants bigger than that
-// are rare on iCIMS and a reverse scan only needs the fresh slice anyway.
+// are rare on iCIMS and a reverse scan only needs the fresh slice anyway. A
+// bigger tenant sets `max_pages` on its entry (Peraton was cut at 30 on every
+// run in December 2026), up to ICIMS_MAX_PAGES_CAP.
 const ICIMS_MAX_PAGES = 30;
+const ICIMS_MAX_PAGES_CAP = 300;
 // Same per-tenant courtesy delay as workday.mjs — only multi-page tenants pay it.
 const INTER_PAGE_DELAY_MS = 250;
 
@@ -112,7 +115,9 @@ async function fetchPortal(origin, entry, ctx) {
   // identical to a complete board — the same failure mode the Workday
   // truncation tag exists to prevent.
   let reachedEnd = false;
-  for (let pageNum = 0; pageNum < ICIMS_MAX_PAGES; pageNum++) {
+  const maxPages = Number.isInteger(entry.max_pages) && entry.max_pages > 0
+    ? Math.min(entry.max_pages, ICIMS_MAX_PAGES_CAP) : ICIMS_MAX_PAGES;
+  for (let pageNum = 0; pageNum < maxPages; pageNum++) {
     if (pageNum > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
     let html;
     try {
