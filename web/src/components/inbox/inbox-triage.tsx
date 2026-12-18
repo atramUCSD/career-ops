@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -298,6 +298,26 @@ export function InboxTriage({
   useEffect(() => {
     setShowAll(false);
   }, [within, sources, seniorities, locQ, kw, bandsOn]);
+
+  // ?focus=<posting url> is the alert mail's per-posting link: it opens that
+  // posting in the one-at-a-time view, where Shortlist, Skip and Score sit.
+  // Applied once, after the skipped list has loaded, so a later filter change
+  // or a Skip moves on as usual.
+  const focusParam = useSearchParams().get("focus");
+  const focusApplied = useRef(false);
+  const [focusGone, setFocusGone] = useState(false);
+  useEffect(() => {
+    if (!focusParam || focusApplied.current || !loaded) return;
+    focusApplied.current = true;
+    const at = ordered.findIndex((e) => e.job.url === focusParam);
+    if (at < 0) {
+      setFocusGone(true);
+      return;
+    }
+    setViewPick("focus");
+    if (at >= BATCH) setShowAll(true);
+    setCursor(at);
+  }, [focusParam, loaded, ordered]);
   // Chip/facet changes only — scrolling on every locQ/kw keystroke pulls the
   // focused text input out of view while the user is still typing.
   useEffect(() => {
@@ -697,6 +717,12 @@ export function InboxTriage({
             {t("Clear")}
           </Button>
         </div>
+      )}
+
+      {focusGone && (
+        <p className="mt-3 text-sm text-muted">
+          {t("The posting from your alert is no longer in the inbox: it was scored, skipped or aged out.")}
+        </p>
       )}
 
       {view === "matrix" ? (() => {

@@ -20,8 +20,8 @@ const INBOX_SHIP_CAP = 300;
 
 // Tracker tabs show the inbox only as a count, so they get the count and not
 // the postings. The inbox is most of the page payload on a large pipeline.
-export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; all?: string | string[] }> }) {
-  const { tab, all } = await searchParams;
+export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; all?: string | string[]; focus?: string | string[] }> }) {
+  const { tab, all, focus } = await searchParams;
   const onInbox = pipelineTab(tab) === "INBOX";
   const summary = pipelineSummary();
   const reportUrlOf = reportUrlReader();
@@ -29,7 +29,12 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const { inbox } = summary;
   const pending = pendingInbox(inbox);
   const fitted = onInbox ? withInboxFit(pending) : null;
-  if (fitted && !all && fitted.jobs.length > INBOX_SHIP_CAP) fitted.jobs = orderInbox(fitted.jobs, "fit").slice(0, INBOX_SHIP_CAP);
+  if (fitted && !all && fitted.jobs.length > INBOX_SHIP_CAP) {
+    const kept = orderInbox(fitted.jobs, "fit").slice(0, INBOX_SHIP_CAP);
+    // The alert mail's ?focus= link must find its posting past the cap too.
+    const wanted = typeof focus === "string" ? fitted.jobs.find((job) => job.url === focus) : undefined;
+    fitted.jobs = wanted && !kept.includes(wanted) ? [...kept, wanted] : kept;
+  }
   const trackerShape = readTrackerShape();
   // Tracker row numbers whose tailored CV is indexed (data/pdf-index.tsv) AND on
   // disk; the tracker's own PDF emoji can drift from what output/ really holds.
