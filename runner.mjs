@@ -65,6 +65,13 @@ export function tsvLog(root, now = new Date()) {
   };
 }
 
+// A run that stops before its mail used to end in silence, which reads the
+// same as "nothing new". This sends the owner a short notice instead; the
+// notice's own failure is only logged.
+function stopped(exec, log, what) {
+  if (exec(['notify-email.mjs', '--failure', what])) log('failure-notice', 'FAILED');
+}
+
 const profileNames = root => {
   const dir = join(root, 'profiles');
   return existsSync(dir)
@@ -95,6 +102,7 @@ export function alert({ exec, log, root = ROOT }) {
   if (triage === 3 || triage === 4) log('liveness', `FAILED - ${triage === 4 ? STALLED : ''}continuing`);
   else if (triage) {
     log('triage', 'FAILED - snapshot and alert skipped');
+    stopped(exec, log, 'the scan step failed, so no alert went out');
     return 1;
   }
   // A title-only row is capped at 25 for a lane keyword and 62 for a target
@@ -104,6 +112,7 @@ export function alert({ exec, log, root = ROOT }) {
   if (exec(['enrich-jd.mjs', '--skip', 'linkedin.com'])) log('enrich', 'FAILED - continuing');
   if (exec(['build-artifact.mjs'])) {
     log('artifact', 'FAILED - alert skipped');
+    stopped(exec, log, 'the pipeline page did not build, so no alert went out');
     return 1;
   }
 
@@ -121,6 +130,7 @@ export function alert({ exec, log, root = ROOT }) {
     }
     if (exec(['profiles.mjs', 'run', name, 'scan.mjs', '--since', '45'])) {
       log(`profile ${name} scan`, 'FAILED - mail skipped');
+      stopped(exec, log, `the ${name} profile's scan failed, so its alert was skipped`);
       continue;
     }
     if (exec(['profiles.mjs', 'run', name, 'prune-pipeline.mjs', '--location', '--max-age', INBOX_MAX_AGE_DAYS, '--quiet'])) {
@@ -132,6 +142,7 @@ export function alert({ exec, log, root = ROOT }) {
     // alert.cmd mailed even when this failed, attaching the previous run's page.
     if (exec(['build-artifact.mjs', '--root', dir])) {
       log(`profile ${name} artifact`, 'FAILED - mail skipped');
+      stopped(exec, log, `the ${name} profile's pipeline page did not build, so its alert was skipped`);
       continue;
     }
     if (exec(['notify-email.mjs', '--root', dir])) log(`profile ${name} alert`, 'FAILED - continuing');
@@ -142,6 +153,7 @@ export function alert({ exec, log, root = ROOT }) {
   if (exec(['calendar-alert.mjs'])) log('calendar', 'FAILED - continuing');
   if (exec(['notify-email.mjs'])) {
     log('alert', 'FAILED - state left untouched, next run re-alerts');
+    stopped(exec, log, 'the alert mail failed to compose or send');
     return 1;
   }
   log('run', 'ok');

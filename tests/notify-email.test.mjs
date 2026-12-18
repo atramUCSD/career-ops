@@ -5,7 +5,7 @@
 import { pass, fail } from './helpers.mjs';
 import {
   diffRows, subjectFor, encodeMime, htmlToText, toBase64Url, composeBody, composeRun, DEFAULTS,
-  BAND_COLOR, loadConfig, weekStartOf, weekTop, cvSkillTerms, termPattern, weekSkills, unreadSources,
+  BAND_COLOR, loadConfig, weekStartOf, weekTop, cvSkillTerms, termPattern, weekSkills, unreadSources, composeFailure,
 } from '../notify-email.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -309,6 +309,11 @@ sent === 'm1'
   local.includes(`href="${row.u.replace('&', '&amp;')}"`) && local.includes('board.test') && !local.includes('focus=') && !local.includes('Sources not fully read')
     ? pass('without Tailscale the mail keeps its old links and has no sources section without health data')
     : fail('fallback mail changed');
+
+  const f = composeFailure({ what: 'the scan step failed, so no alert went out', when: new Date('2026-12-17T15:05:00') });
+  f.subject === 'career-ops: the 2026-12-17 run stopped' && f.html.includes('stopped: the scan step failed')
+    ? pass('composeFailure names the run and the step that stopped it')
+    : fail(`composeFailure: ${f.subject}`);
 }
 
 // ── band ids stay in sync with the scorer ────────────────────────────────────

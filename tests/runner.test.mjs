@@ -74,11 +74,14 @@ test('alert: a failed apply-prep is logged and the run still succeeds; a failed 
   assert.ok(!b.calls.includes(TAIL));
 });
 
-test('alert: a failed scan stops everything, so no posting is marked seen unmailed', t => {
+test('alert: a failed scan stops everything but a notice that it stopped, so no posting is marked seen unmailed', t => {
   const { exec, calls } = fakeExec(['swarm.mjs']);
   const { log, rows } = fakeLog();
   assert.equal(alert({ exec, log, root: setup(t) }), 1);
-  assert.deepEqual(calls, ['swarm.mjs --scan --since 45 --stale 45 --max-age 14 --liveness-skip linkedin.com']);
+  assert.deepEqual(calls, [
+    'swarm.mjs --scan --since 45 --stale 45 --max-age 14 --liveness-skip linkedin.com',
+    'notify-email.mjs --failure the scan step failed, so no alert went out',
+  ]);
   assert.deepEqual(rows, ['triage: FAILED - snapshot and alert skipped']);
 });
 
@@ -99,7 +102,7 @@ test('alert: a failed owner page skips the mail; failed reads, hub and calendar 
   const a = fakeExec(['build-artifact.mjs']);
   const la = fakeLog();
   assert.equal(alert({ exec: a.exec, log: la.log, root: setup(t) }), 1);
-  assert.ok(!a.calls.some(c => c.startsWith('notify-email')));
+  assert.deepEqual(a.calls.filter(c => c.startsWith('notify-email')), ['notify-email.mjs --failure the pipeline page did not build, so no alert went out']);
   assert.deepEqual(la.rows, ['artifact: FAILED - alert skipped']);
 
   const b = fakeExec(['enrich-jd.mjs', 'build-hub.mjs', 'calendar-alert.mjs']);
@@ -119,6 +122,7 @@ test('alert: a layer whose scan or page fails is not mailed, and the owner still
     const { log, rows } = fakeLog();
     assert.equal(alert({ exec, log, root: setup(t) }), 0);
     assert.ok(!calls.includes(`notify-email.mjs --root ${layer()}`), stage);
+    assert.ok(calls.some(c => c.startsWith('notify-email.mjs --failure the riley profile')), stage);
     assert.deepEqual(calls.slice(-2), ['notify-email.mjs', TAIL]);
     assert.deepEqual(rows, [row, 'run: ok']);
   }
@@ -133,7 +137,8 @@ test('alert: a failed layer mail or projection is logged and the chain goes on; 
   const b = fakeExec(['notify-email.mjs']);
   const lb = fakeLog();
   assert.equal(alert({ exec: b.exec, log: lb.log, root: setup(t) }), 1);
-  assert.equal(lb.rows.at(-1), 'alert: FAILED - state left untouched, next run re-alerts');
+  // The notice goes through the same mail script, so it fails here too and is logged.
+  assert.deepEqual(lb.rows.slice(-2), ['alert: FAILED - state left untouched, next run re-alerts', 'failure-notice: FAILED']);
 });
 
 test('sweep: liveness findings are not failures, the pending list is the pipeline, a resume flag only after an interrupted sweep', async t => {
