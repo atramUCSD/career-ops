@@ -27,8 +27,7 @@ before changing anything under `web/`.
 Treating a parse error as "not there yet" is how a user's config gets overwritten
 with the shipped example. Distinguish `ENOENT` from every other failure, and let a
 broken user-layer file surface as an error the user can act on rather than as an
-empty default. (`web/src/lib/yaml-doc.mjs` is the worked example, and every
-user-layer YAML write goes through it so the user's comments survive.)
+empty default. (`web/src/lib/portals-config.mjs` is the worked example.)
 
 ## Testing
 
@@ -38,9 +37,8 @@ it with no build step and no `@/` alias loader. See `tracker-table.mjs`,
 you want to assert.
 
 ```
-npm test          # node --test over tests/**, plus the two root-level test-*.mjs
+npm test          # node --test "tests/**/*.test.mjs"
 npm run typecheck # tsc --noEmit
-npm run build     # production build — catches the bundler traps below
 npm run dev       # the app, reading the sibling career-ops files
 ```
 
@@ -55,11 +53,7 @@ stays coherent. That is a routing decision, not a judgement on the work.
 
 ## Next.js version
 
-A recent Next.js whose APIs may differ from your training data: read
-`node_modules/next/dist/docs/` before writing code. `agentRules: false` in
-`next.config.mjs` stops `next dev` rewriting this file.
-
-## Fork notes
-
-Profiles, writes, agent workers, core mirrors and CI gating: read
-`web/ARCHITECTURE.md` before changing any of them.
+This app runs a recent Next.js whose APIs and conventions may differ from your
+training data: read the relevant guide in `node_modules/next/dist/docs/` before
+writing code. `agentRules: false` in `next.config.mjs` stops `next dev` from
+rewriting this file.

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import * as yaml from "js-yaml";
+import { loadYaml } from "../core/yaml-document.mjs";
 
 // System-layer sites checkLaneRegistration reads. They live in the code root
 // even while a profile is active, and the core reads every site from one
@@ -56,7 +56,7 @@ function readText(root, rel) {
 
 function parseYaml(text, rel) {
   try {
-    return yaml.load(text) ?? {};
+    return loadYaml(text) ?? {};
   } catch (e) {
     throw new Error(e.mark ? `${rel} doesn't parse at line ${e.mark.line + 1}: ${e.reason}` : e.message);
   }

@@ -51,6 +51,7 @@ import { VEJ_KEY_MONITOR } from './providers/vdab.mjs';
 import { GEM_API_URL, JOB_DETAIL_QUERY as GEM_JOB_QUERY } from './providers/gem.mjs';
 import { PATH_BREAKING_CHAR, PATH_BREAKING_CHAR_ENCODED_ONCE } from './providers/arbeitsagentur.mjs';
 import { resolveHibobTenant } from './providers/hibob.mjs';
+import { cxsTenantFromHost } from './providers/workday.mjs';
 import { atsVendorOf } from './ats-vendor.mjs';
 import { linkedInJobId, linkedInGuestUrl } from './lib/linkedin-url.mjs';
 import { getCareerOpsRoot } from './path-resolver.mjs';
@@ -80,33 +81,6 @@ function isSafeValue(v) {
   // resolveAtsApi below, the explicit `!includes('..')` check per segment is
   // load-bearing, not redundant with the regex test.
   return v.split('/').every((seg) => seg.length > 0 && SAFE_SEGMENT.test(seg) && !seg.includes('..'));
-}
-
-// Second request, only on the 404 path of a GUESSED Greenhouse board (rare):
-// does this board exist? 200 → the token was right, so the 404 means the
-// posting is gone. Anything else → the token was a bad guess and the 404 proves
-// nothing.
-async function confirmGuessedBoard({ board }) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const board_res = await fetch(`https://boards-api.greenhouse.io/v1/boards/${board}`, {
-      method: 'GET',
-      headers: { 'user-agent': DEFAULT_USER_AGENT, accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (board_res.status !== 200) return null; // not a board → inconclusive
-    return {
-      result: 'expired',
-      code: 'greenhouse_embed_api_gone',
-      reason: 'Greenhouse API — posting removed from the board',
-    };
-  } catch {
-    return null; // network / timeout → inconclusive
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 // Each ATS: detect its posting URL, then map to a public JSON API URL.
@@ -170,11 +144,11 @@ const ATS_PROVIDERS = [
     // redirect. A redirect that is present but fails validation is refused
     // outright: that is a wrong answer, not a missing one.
     //
-    // Only when there is no redirect at all does the domain label stand in for
-    // the token (databricks.com -> "databricks", careers.airbnb.com -> "airbnb").
-    // That is a guess, and the per-job endpoint answers {"error":"Job not found"}
-    // both for a removed posting and for a board that does not exist, so
-    // interpretGone confirms the guessed board before trusting a 404.
+    // Only when there is no redirect at all does the careers domain's name stand
+    // in for the token (databricks.com -> "databricks", careers.airbnb.com ->
+    // "airbnb"). That is a guess, and the per-job endpoint answers {"error":"Job
+    // not found"} both for a removed posting and for a board that does not
+    // exist, so followEmbed confirms the board exists before asking for the job.
     // Scanners often record these pages as plain http (http://block.xyz/careers/
     // jobs/N?gh_jid=N); only the gh_jid matters and both API hosts are fixed, so
     // the page's scheme is accepted. Without this the posting fell to the browser,
@@ -190,18 +164,28 @@ const ATS_PROVIDERS = [
       if (/(^|\.)greenhouse\.io$/.test(u.hostname)) return null;
       const id = u.searchParams.get('gh_jid');
       if (!id || !/^\d+$/.test(id)) return null;
-      // Strip the careers-subdomain conventions, then take the registrable label.
-      const labels = u.hostname.toLowerCase().replace(/^(www|careers|jobs|apply|boards)\./, '').split('.');
-      return labels.length >= 2 ? { id, board: labels[0] } : { id };
+      const labels = u.hostname.toLowerCase().split('.');
+      const boardHint = labels.length >= 2 ? labels[labels.length - 2] : '';
+      return /^[a-z0-9-]+$/.test(boardHint) ? { id, boardHint } : { id };
     },
     api: ({ id }) => `https://boards.greenhouse.io/embed/job_app?token=${id}`,
-    async followEmbed(res, parts) {
-      const { id } = parts;
-      if (res.status !== 301 && res.status !== 302) {
-        if (!parts.board) return null;
-        parts.boardGuessed = true;
-        return `https://boards-api.greenhouse.io/v1/boards/${parts.board}/jobs/${id}`;
+    async followEmbed(res, parts, signal) {
+      const { id, boardHint } = parts;
+      // A closed job answers the embed with 404 and no board; some pages answer
+      // 200 with no redirect. Either way the per-job API is asked on the board
+      // the careers domain names, once that board is known to exist, so a 404
+      // there reads as removed, as on any mapped Greenhouse board. A guessed
+      // board that does not exist leaves the posting to the browser.
+      if ((res.status === 404 || res.status === 200) && boardHint) {
+        const board = await fetch(`https://boards-api.greenhouse.io/v1/boards/${boardHint}`, {
+          headers: { 'user-agent': DEFAULT_USER_AGENT, accept: 'application/json' },
+          redirect: 'error',
+          signal,
+        });
+        await board.body?.cancel().catch(() => {});
+        return board.status === 200 ? `https://boards-api.greenhouse.io/v1/boards/${boardHint}/jobs/${id}` : null;
       }
+      if (res.status !== 301 && res.status !== 302) return null;
       let target;
       try { target = new URL(res.headers.get('location'), 'https://boards.greenhouse.io'); }
       catch { return null; }
@@ -213,11 +197,8 @@ const ATS_PROVIDERS = [
       parts.board = board;
       return `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`;
     },
-    async interpretGone(res, parts) {
-      if (!parts.boardGuessed) {
-        return { result: 'expired', code: 'greenhouse-embedded_api_gone', reason: `ATS API ${res.status} — posting removed` };
-      }
-      return confirmGuessedBoard(parts);
+    async interpretGone(res) {
+      return { result: 'expired', code: 'greenhouse-embedded_api_gone', reason: `ATS API ${res.status} — posting removed` };
     },
   },
   {
@@ -348,8 +329,9 @@ const ATS_PROVIDERS = [
     timeoutMs: 20_000,
     // The API is board-level, so a 404 means the board API is off for this org
     // (embed-only boards such as Whatnot, providers/ashby.mjs `ashby.embed`) or
-    // the slug is wrong. Neither says THIS posting is gone: removal shows as a
-    // 200 board that no longer lists the id (`ashby_api_unlisted`).
+    // the slug is wrong. Neither says THIS posting is gone. A 200 board that
+    // does not list the id says nothing conclusive either: an unlisted posting
+    // is live behind its direct link (`ashby_api_unlisted`, uncertain).
     api404Authoritative: false,
     // One board answers for every posting under the org, so a caller checking
     // several postings can pass checkLivenessViaApi a `boardCache` and fetch it
@@ -399,8 +381,10 @@ const ATS_PROVIDERS = [
     },
     api: ({ hostKind, tenant, shard, site, jobPath }) => hostKind === 'site'
       ? `https://${shard}.myworkdaysite.com/wday/cxs/${tenant}/${site}/job/${jobPath}`
-      : `https://${tenant}.${shard}.myworkdayjobs.com/wday/cxs/${tenant}/${site}/job/${jobPath}`,
+      // A hyphenated host serves an underscored tenant id (see cxsTenantFromHost).
+      : `https://${tenant}.${shard}.myworkdayjobs.com/wday/cxs/${cxsTenantFromHost(tenant)}/${site}/job/${jobPath}`,
     interpretStatuses: [403],
+    apiUnavailableUncertain: true,
     async interpret(res) {
       let json;
       try {
@@ -1295,15 +1279,17 @@ export async function throttleProviderRequest(providerId, intervalMs) {
  * Decide liveness for one Ashby posting from its org's job-board API payload.
  * Pure + deterministic (no I/O), mirroring classifyLiveness in liveness-core.mjs.
  *
- * The public board lists only currently-published postings, so a posting that is
- * absent (or explicitly `isListed: false`) has been removed/unlisted → expired.
- * A present, listed posting → active. An unexpected shape → null (inconclusive),
- * so a future API change degrades to a Playwright fallback rather than a false
+ * A present, listed posting → active. A posting the board does not list, absent
+ * or explicitly `isListed: false`, → uncertain: Ashby keeps an unlisted posting
+ * live behind its direct link, so absence from the public board is not proof it
+ * closed, and an `expired` here let `check-liveness --discard-expired --apply`
+ * discard a live tracker row. An unexpected shape → null (inconclusive), so a
+ * future API change degrades to a Playwright fallback rather than a false
  * "expired".
  *
  * @param {any} json - parsed job-board response, expected shape `{ jobs: [...] }`
  * @param {string} jobId - the {jobId} from jobs.ashbyhq.com/{org}/{jobId}
- * @returns {{ result: 'active' | 'expired', code: string, reason: string } | null}
+ * @returns {{ result: 'active' | 'uncertain', code: string, reason: string } | null}
  */
 export function classifyAshbyBoard(json, jobId) {
   if (!json || !Array.isArray(json.jobs)) return null; // unexpected shape → fall back
@@ -1312,7 +1298,7 @@ export function classifyAshbyBoard(json, jobId) {
   if (job && job.isListed !== false) {
     return { result: 'active', code: 'ashby_api_ok', reason: 'Ashby posting is listed on the board (live)' };
   }
-  return { result: 'expired', code: 'ashby_api_unlisted', reason: 'Ashby posting not listed on the board — removed/unlisted' };
+  return { result: 'uncertain', code: 'ashby_api_unlisted', reason: 'Ashby posting not listed on the public board (removed, or unlisted but live)' };
 }
 
 // A Greenhouse-embedded careers page — coinbase.com/careers/positions/N?gh_jid=N,
@@ -1734,6 +1720,7 @@ export function resolveAtsApi(rawUrl) {
       interpretStatuses: provider.interpretStatuses,
       api404Authoritative: provider.api404Authoritative !== false,
       interpretBoard: provider.interpretBoard,
+      apiUnavailableUncertain: provider.apiUnavailableUncertain === true,
     };
   }
   return null;
@@ -1825,7 +1812,7 @@ export async function checkLivenessViaApi(url, { boardCache } = {}) {
   // Third rung: full-list providers — the tenant's whole board in one fetch,
   // where absence from a SUCCESSFUL fetch is as authoritative as a per-job 404.
   if (!resolved) return checkLivenessViaFullList(url);
-  const { ats, apiUrl, method, body, parts, interpret, interpretStatuses, interpretGone, interpretOther, accept, headers, followEmbed, timeoutMs, throttleMs, api404Authoritative, interpretBoard } = resolved;
+  const { ats, apiUrl, method, body, parts, interpret, interpretStatuses, interpretGone, interpretOther, accept, headers, followEmbed, timeoutMs, throttleMs, api404Authoritative, interpretBoard, apiUnavailableUncertain } = resolved;
 
   const cacheBoard = Boolean(boardCache && interpretBoard);
   // Checked before the throttle: a board already in hand costs no request.
@@ -1865,7 +1852,7 @@ export async function checkLivenessViaApi(url, { boardCache } = {}) {
         signal: controller.signal,
       });
       if (followEmbed) {
-        const jobApiUrl = await followEmbed(res, parts);
+        const jobApiUrl = await followEmbed(res, parts, controller.signal);
         if (!jobApiUrl) return null;
         res = await fetch(jobApiUrl, {
           method: 'GET',
@@ -1910,6 +1897,12 @@ export async function checkLivenessViaApi(url, { boardCache } = {}) {
     // posting rather than a transport
     // failure or a WAF block. The default stays null.
     if (interpretOther) return await interpretOther(res, parts);
+    // Workday only: a throttled or failing CXS API says nothing about the
+    // posting, and its browser fallback reads the unrendered SPA as expired.
+    // Report uncertain so a later scan retries.
+    if (apiUnavailableUncertain && (res.status === 429 || res.status >= 500)) {
+      return { result: 'uncertain', code: `${ats}_api_unavailable`, reason: `ATS API answered ${res.status} — inconclusive, retry later` };
+    }
     return null;
   } catch {
     return null; // interpret abort / unexpected error → inconclusive

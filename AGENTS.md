@@ -47,7 +47,7 @@ Auto-memory at `~/.claude/projects/.../memory/` is for **behavioural steering on
 
 ### Where rules live
 
-Rules belong in files the harness reads automatically (`CLAUDE.md`, `CODEX.md`, `AGENTS.md`, `modes/*.md`, and the auto-memory index at `~/.claude/projects/.../memory/MEMORY.md`; there is no `MEMORY.md` in this repo, and repo-local procedural rules go in `modes/_custom.md`), or in a `modes/` file that AGENTS.md, the router or a mode tells the agent to read at the step that needs it. Do not create sidecar documentation that nothing tells the agent to load: an agent follows only the rules it reads.
+Rules belong in files the harness reads automatically (`CLAUDE.md`, `CODEX.md`, `AGENTS.md`, `modes/*.md`, `MEMORY.md`), or in a `modes/` file that AGENTS.md, the router or a mode tells the agent to read at the step that needs it. Do not create sidecar documentation that nothing tells the agent to load: an agent follows only the rules it reads.
 
 AGENTS.md loads into every session, so it stays under 40,000 characters (`tests/agents-md-size.test.mjs`). Codex loads all project instructions from the root to the working directory within 32,768 bytes. Reference one workflow needs goes in a `modes/` file with a pointer here. A change here replaces text or moves it to a `modes/` file; if it adds characters on net, the PR description says why the rule cannot live in a `modes/` file.
 
@@ -97,7 +97,7 @@ Some users enable plugins (external integrations). If an enabled plugin ships a 
 
 ### First Run — Onboarding (IMPORTANT)
 
-Before an evaluation, scan, application draft, tracker operation, or another career workflow that needs the user profile, check whether the system is set up:
+Before an evaluation, scan, application draft, tracker operation, or another career workflow that needs the user profile, and when the user's first message only greets or asks how to start, check whether the system is set up:
 
 ```bash
 node doctor.mjs --json
@@ -109,9 +109,9 @@ Output: `{"onboardingNeeded": <bool>, "data_root": "<path>", "project_root": "<p
 
 **`dataRootError` is a hard stop.** Doctor exits non-zero and reports it (`{code, source, root}`, with `data_root` null and the refusal in `warnings[0]`) when the data root sits inside a Claude Code plugin install, where the next plugin update deletes every write. Do not onboard on this state: no `--init-templates`, no `cv.md`, no tracker. Show the user the refusal from `warnings[0]`, wait for them to point `dataRootError.source` at a folder outside `~/.claude/plugins` (or remove it to use the default data root), then run doctor again. `modes/_onboarding.md` → "When the data root is refused" says when that fix needs a session restart.
 
-**Act on `unpersonalized` even when `onboardingNeeded` is false.** Entries are `{path, reason, impact}` for a personalization file that still carries template content, or a `config/profile.yml` or `portals.yml` that holds only comments. An empty or comments-only YAML prerequisite also sets `onboardingNeeded` to true; an unpersonalized Markdown template stays a warning. Before running `scan`, `pipeline`, or `batch` with a non-empty `unpersonalized`, tell the user which files it lists, with each entry's `impact`, and offer to personalize them from their CV first. For `modes/_profile.md`, say that every score changes. Doctor never reports `modes/_custom.md`: unedited house rules are a valid end state.
+**Act on `unpersonalized` even when `onboardingNeeded` is false.** Entries are `{path, reason, impact}` for a personalization file that still carries template content, or a `config/profile.yml` or `portals.yml` that holds only comments. An empty or comments-only YAML prerequisite, or a `config/profile.yml` still carrying the example's sample email, also sets `onboardingNeeded` to true; an unpersonalized Markdown template stays a warning. Before running `scan`, `pipeline`, or `batch` with a non-empty `unpersonalized`, tell the user which files it lists, with each entry's `impact`, and offer to personalize them from their CV first. For `modes/_profile.md`, say that every score changes. Doctor never reports `modes/_custom.md`: unedited house rules are a valid end state.
 
-**If `onboardingNeeded` is true and `dataRootError` is absent, enter onboarding mode** before an evaluation, scan, or application draft, or when the user asks to set up their profile: read `modes/_onboarding.md` and follow its steps. It initializes missing personalization files with `node doctor.mjs --json --init-templates`, then walks the user through the CV, the profile, the portals and the tracker. For read-only diagnosis, report the missing prerequisites from `node doctor.mjs --json` and create no user-layer files.
+**If `onboardingNeeded` is true and `dataRootError` is absent, enter onboarding mode** before an evaluation, scan, or application draft, or when the user's first message only greets or asks how to start. When the user asks to set up their profile (again), enter it whatever `onboardingNeeded` says. Read `modes/_onboarding.md` and follow its steps. It initializes missing personalization files with `node doctor.mjs --json --init-templates`, then walks the user through the CV, the profile, the portals and the tracker. For read-only diagnosis, report the missing prerequisites from `node doctor.mjs --json` and create no user-layer files.
 
 ### Personalization
 
@@ -168,7 +168,6 @@ language:
 | Wants to build, import, review or validate a source-backed Master Career Profile | `master-profile` |
 | Wants to check a generated CV is ATS-friendly, or prepare a render payload for an ATS parser | `ats` |
 | Wants a hiring-manager's read on a tailored CV before sending | `pdf --hm-audit`: opt-in, `modes/pdf/hm-audit.md` |
-| Wants a resume run past a multi-persona panel (ATS, hiring manager, competing applicant, CEO, recruiter, teammate) | `hiring-panel`: `/hiring-panel`, `modes/hiring-panel.md` |
 | Wants an ATS-parseable copy of the tailored CV to paste into a form | `pdf --ats`: opt-in Step 21a |
 | Wants the LaTeX/Overleaf CV path | `latex` |
 | Wants their own hand-tuned `.tex` CV tailored in place (opt-in; cv.md stays the default) | `latex-tex` |
@@ -182,7 +181,7 @@ language:
 | Asks about application status | `tracker` |
 | Fills out application form | `apply` |
 | Searches for new offers | `scan` |
-| Wants to turn company names into scannable ATS boards in `portals.yml` | `discover` |
+| Wants to turn company names into scannable ATS boards in `portals.yml`, or to share one with the registry | `discover` |
 | Processes pending URLs | `pipeline` |
 | Wants a fast first-pass filter before full evaluation | `triage` |
 | Batch processes offers | `batch` |
@@ -217,6 +216,11 @@ Apply reads and searches only this checkout, plus the data root when `CAREER_OPS
 - Open forms in a Playwright browser this project launches. Run `node apply-scope.mjs launch-options` and pass that object to `chromium.launch`. Do not call `chromium.connect` or `connectOverCDP`. Do not read `DevToolsActivePort`. Do not pass a remote-debugging port or a Chrome user-data directory.
 - If Playwright is unavailable, ask the candidate to paste the questions or share a screenshot.
 - Ethical Use holds: stop before Submit, Send, or Apply, and wait for the candidate to confirm they submitted the form.
+
+## career-ops Map: ask first
+
+- No `consent` in `data/.career-ops-index.json`: ask "Search the career-ops Map too? Only your search filters are sent, never your CV." and wait. Naming the Map is not a yes (`modes/scan.md`).
+- Never call the career-ops Map server yourself (curl, fetch, any HTTP client).
 
 ## Offer Verification -- MANDATORY
 

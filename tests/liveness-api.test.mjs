@@ -37,9 +37,9 @@ eq(
 );
 
 eq(
-  r('https://careers.airbnb.com/positions/x?gh_jid=123')?.parts?.board,
+  r('https://careers.airbnb.com/positions/x?gh_jid=123')?.parts?.boardHint,
   'airbnb',
-  'careers. subdomain is stripped before inferring the board token',
+  'the careers domain name is the board hint, not its careers. subdomain',
 );
 
 eq(

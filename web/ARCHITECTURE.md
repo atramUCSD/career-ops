@@ -73,6 +73,10 @@ Status changes and tracker rows go through the core's own scripts
 (`set-status.mjs`, `merge-tracker.mjs`), never a hand-rolled table edit in this
 app. Two writers with different ideas about the format is the failure mode.
 
+User-layer YAML is edited through `src/lib/yaml-doc.mjs`, never a parse and dump,
+so the user's comments survive; it is the worked example for the
+ENOENT-versus-parse-error rule in `web/AGENTS.md`.
+
 ## Agent workers
 
 What a worker kind may do is declared once in `src/lib/worker-capabilities.mjs`
@@ -112,3 +116,7 @@ corpus with expectations *derived* from the core, never hand-written (`#2666`,
 `test-all.mjs`, which discovers and runs every `web/tests/lib/*.test.mjs` rather
 than a hand-written list — so a new suite dropped in that directory gates
 automatically, and a suite deleted from it stops gating just as quietly.
+
+Here `npm test` runs `node --test` over `tests/**` plus the two root-level
+`test-*.mjs`, and `npm run build` is the production build: run it after a change
+that could hit the bundler traps `web/AGENTS.md` lists.

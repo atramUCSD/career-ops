@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseEnv, promisify } from "node:util";
-import * as yaml from "js-yaml";
+import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { careerOpsRoot, coreModule, profilesModule, readInbox, userRoot, activeProfile, type NotifyModule } from "@/lib/career-ops";
 import { scanFunnel } from "@/lib/portals-config.mjs";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -87,7 +87,7 @@ function readYaml(file: string): Record<string, unknown> | null {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
-  const doc = yaml.load(text);
+  const doc = loadYaml(text);
   if (doc == null) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) throw new Error(`${path.basename(file)} is not a map`);
   return doc as Record<string, unknown>;

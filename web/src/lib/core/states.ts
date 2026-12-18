@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import * as yaml from "js-yaml";
+import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { codeFile } from "@/lib/career-ops";
 import { CANONICAL_STATES } from "@/lib/format";
 
@@ -59,7 +59,7 @@ export function readCanonicalStates(): CanonicalState[] {
     const cached = statesCache.get(file);
     if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.states;
     const raw = fs.readFileSync(file, "utf8");
-    const doc = yaml.load(raw) as { states?: unknown };
+    const doc = loadYaml(raw) as { states?: unknown };
     const list = Array.isArray(doc?.states) ? doc.states : null;
     if (list && list.length) {
       const parsed: CanonicalState[] = [];

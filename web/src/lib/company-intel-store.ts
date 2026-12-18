@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import * as yaml from "js-yaml";
+import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { codeFile, portalsConfigPath, readApplications, readInbox, userRoot } from "@/lib/career-ops";
 import { atomicWrite } from "@/lib/core/safe-write";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -123,7 +123,7 @@ const str = (v: unknown): string => (typeof v === "string" || typeof v === "numb
 /** A few lines from the active profile for the research prompt. Best-effort: "" on any error. */
 export function readProfileSummary(): string {
   try {
-    const p = yaml.load(fs.readFileSync(getProfilePath(userRoot()), "utf8"));
+    const p = loadYaml(fs.readFileSync(getProfilePath(userRoot()), "utf8"));
     if (!isObj(p)) return "";
     const roles = isObj(p.target_roles) ? p.target_roles : {};
     const primary = Array.isArray(roles.primary) ? roles.primary.map(str).filter(Boolean) : [];

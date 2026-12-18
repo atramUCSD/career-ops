@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import * as yaml from "js-yaml";
+import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { codeFile, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
@@ -123,7 +123,7 @@ export async function GET() {
     revision = textRevision(raw);
     let profile: Record<string, unknown> = {};
     try {
-      const parsed = yaml.load(raw);
+      const parsed = loadYaml(raw);
       // A list or a single value is not a profile. Defaults here would look
       // like the saved cadence, and a later save is refused anyway.
       if (!isMapping(parsed)) {
