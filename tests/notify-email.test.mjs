@@ -5,7 +5,7 @@
 import { pass, fail } from './helpers.mjs';
 import {
   diffRows, subjectFor, encodeMime, htmlToText, toBase64Url, composeBody, composeRun, DEFAULTS,
-  BAND_COLOR, loadConfig, weekStartOf, weekTop, cvSkillTerms, termPattern, weekSkills,
+  BAND_COLOR, loadConfig, weekStartOf, weekTop, cvSkillTerms, termPattern, weekSkills, unreadSources,
 } from '../notify-email.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -282,6 +282,33 @@ sent === 'm1'
   errs.length === 3 && down.count() === 4 && dropped.count() === 1 && refused.count() === 1
     ? pass('retries are bounded, and a dropped connection or a 403 is not repeated')
     : fail(`bounds: ${errs.length} errors, sends ${[down, dropped, refused].map((r) => r.count())}`);
+}
+
+// The mail says which boards the last scan missed, and links each posting into
+// the dashboard when Tailscale makes it reachable from the phone.
+{
+  const tsv = 'timestamp\tcompany\tstatus\n'
+    + '2026-12-16T03:00:00Z\tOld Co\tnetwork\n'
+    + '2026-12-17T03:00:00Z\tAcme\treachable\n2026-12-17T03:00:00Z\tMicrosoft\tpartial\n'
+    + '2026-12-17T03:00:00Z\tDeloitte\trate_limited\n2026-12-17T03:00:00Z\tEmpty Co\tempty\n';
+  const s = unreadSources(tsv);
+  JSON.stringify(s) === JSON.stringify({ failed: [{ company: 'Deloitte', why: 'rate-limited' }], partial: ['Microsoft'] })
+    ? pass('unreadSources reads only the last run, and leaves out reachable and empty boards')
+    : fail(`unreadSources: ${JSON.stringify(s)}`);
+
+  const row = { c: 'Acme', t: 'Design Engineer', u: 'https://boards.example/acme/1?x=1', cb: 80, cbBand: 'premier', seg: 'Remote', age: 1 };
+  const model = { rows: [row], expired: { count: 0 } };
+  const cfg = { ...DEFAULTS, dashboard_url: 'http://127.0.0.1:3000', cloud_url: 'https://board.test/#' };
+  const tail = composeBody({ fresh: [row], upgraded: [], model, cfg, date: '2026-12-17', tailnet: 'pc.tail.ts.net', sources: s });
+  const local = composeBody({ fresh: [row], upgraded: [], model, cfg, date: '2026-12-17' });
+  tail.includes('href="https://pc.tail.ts.net/pipeline?focus=https%3A%2F%2Fboards.example%2Facme%2F1%3Fx%3D1"')
+    && tail.includes('>posting</a>') && !tail.includes('board.test') && !tail.includes('127.0.0.1')
+    && /Not read:<\/b> Deloitte \(rate-limited\)/.test(tail) && /Partly read:<\/b> Microsoft/.test(tail)
+    ? pass('with a tailnet name, rows open on the dashboard, the posting link stays, and missed boards are listed')
+    : fail('tailnet mail links or sources section wrong');
+  local.includes(`href="${row.u.replace('&', '&amp;')}"`) && local.includes('board.test') && !local.includes('focus=') && !local.includes('Sources not fully read')
+    ? pass('without Tailscale the mail keeps its old links and has no sources section without health data')
+    : fail('fallback mail changed');
 }
 
 // ── band ids stay in sync with the scorer ────────────────────────────────────
