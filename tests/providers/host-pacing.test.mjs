@@ -181,6 +181,16 @@ test('pacing is opt-in per family; a bad rate warns and leaves the family unpace
   resetHostPacing();
 });
 
+test('a hostname key paces that host alone, apart from any family', () => {
+  const rates = configureHostPacing({ 'Careers.Qualcomm.com': { requests_per_minute: 20 } });
+  assert.deepEqual(rates, { 'careers.qualcomm.com': 20 });
+  const own = pacerForHost('careers.qualcomm.com');
+  assert.ok(own);
+  assert.equal(pacerForHost('apply.careers.microsoft.com'), null);
+  assert.equal(pacerForHost('visa.wd5.myworkdayjobs.com'), null);
+  resetHostPacing();
+});
+
 test('isRateLimitedError: 429 and challenges yes, 403/404/5xx no', () => {
   assert.ok(isRateLimitedError(challengeError()));
   assert.ok(isRateLimitedError({ status: 429 }));

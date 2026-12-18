@@ -123,12 +123,32 @@ try {
   // ── fetch(): pagination bounds ─────────────────────────────────────────────
 
   let calls = 0;
-  await eightfold.fetch({ ...QUALCOMM, queries: ['engineer'], max_pages: 3 }, mkCtx(async () => {
+  const capped = await eightfold.fetch({ ...QUALCOMM, queries: ['engineer'], max_pages: 3 }, mkCtx(async () => {
     calls++;
     return pageOf(Array.from({ length: 10 }, (_, i) => position(`${calls}-${i}`)));
   }));
   if (calls === 3) pass('eightfold.fetch() stops at entry.max_pages on a full board');
   else fail(`eightfold.fetch() made ${calls} requests with max_pages: 3`);
+  if (/page cap on "engineer"/.test(capped.eightfoldPcsxTruncated?.reason)) pass('eightfold.fetch() reports a term cut at max_pages as a partial board');
+  else fail(`a term cut at max_pages came back as ${JSON.stringify(capped.eightfoldPcsxTruncated)}`);
+
+  // posted_within_days sorts newest first and stops at the page that reaches
+  // past the window, which is a complete read of that window, not a cut.
+  {
+    const urls = [];
+    const day = 86_400;
+    const now = Math.floor(Date.now() / 1000);
+    const windowed = await eightfold.fetch({ ...QUALCOMM, queries: ['embedded'], max_pages: 50, posted_within_days: 14 }, mkCtx(async (url) => {
+      urls.push(url);
+      const n = urls.length; // page n holds postings (n - 1) * 6 to n * 6 days old
+      return pageOf(Array.from({ length: 10 }, (_, i) => position(`w${n}-${i}`, { postedTs: now - Math.round(((n - 1) * 6 + i * 0.6) * day) })));
+    }));
+    if (urls.length === 3 && urls.every(u => /sort_by=timestamp/.test(u)) && !windowed.eightfoldPcsxTruncated) {
+      pass('posted_within_days reads newest first and stops at the page past the window');
+    } else {
+      fail(`posted_within_days: ${urls.length} requests, sort ${urls[0]?.match(/sort_by=\w+/)}, truncated ${JSON.stringify(windowed.eightfoldPcsxTruncated)}`);
+    }
+  }
 
   // A short page is the last page. Paging on burns a request against a host
   // that 429s after nine of them.
