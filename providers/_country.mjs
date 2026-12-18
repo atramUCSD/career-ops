@@ -7,6 +7,8 @@
 // from everyday spelling (CZ → "Czechia", TR → "Türkiye") and can shift between
 // Node versions — tests should not pin those exact strings.
 
+import { USPS_STATES } from '../lib/location-normalize.mjs';
+
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 
 /**
@@ -286,6 +288,30 @@ const stateAlternativeForRemote = (text, allowed) => {
     });
   });
 };
+// The US state written right after a listed city, as a USPS code: "Berkeley,
+// MO", "Berkeley, Missouri, USA", "Berkeley Heights, NJ". Only that position
+// counts, so "CA - San Francisco, WA - Seattle" and "San Francisco, New York"
+// (two cities) do not put San Francisco in another state; New York and
+// Washington are left out as names for the same reason. location-normalize.mjs
+// imports this module too, so the table is read at call time, never at load.
+let stateTail;
+const stateAfterCity = (tail) => {
+  stateTail ??= (() => {
+    const names = USPS_STATES.filter(([name]) => name !== 'new york' && name !== 'washington');
+    const byToken = new Map([...USPS_STATES.map(([, code]) => [code, code]), ...names.map(([name, code]) => [name, code])]);
+    const alt = [...byToken.keys()].sort((x, y) => y.length - x.length).map(escape).join('|');
+    return { byToken, re: new RegExp(`^(?:\\s+(?!(?:or|and)(?![\\p{L}]))\\p{L}+){0,2}\\s*,\\s*(${alt})(?=$|\\s*[,;·•|()/]|\\s+(?:usa|us|united states|\\d))`, 'u') };
+  })();
+  const match = stateTail.re.exec(tail);
+  return match ? stateTail.byToken.get(match[1]) : '';
+};
+const cityInStates = (segment, city, states) => {
+  for (const match of segment.matchAll(new RegExp(word(city).source, 'gu'))) {
+    const code = stateAfterCity(segment.slice(match.index + match[0].length));
+    if (!code || states.has(code)) return true;
+  }
+  return false;
+};
 const segmentOnsiteAllowed = (segment, onsite, allowed) => {
   if (!has(segment, onsite)) return false;
   const found = countries(segment, true);
@@ -455,10 +481,15 @@ export function workplacePolicyFromConfig(config) {
 export function buildWorkplacePolicy(policy) {
   if (policy === undefined) return () => ({ eligible: true, reason: 'policy_absent' });
   if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw new Error('location_filter.workplace_policy must be an object');
-  for (const key of ['onsite_locations', 'onsite_countries', 'remote_countries', 'remote_regions']) {
+  for (const key of ['onsite_locations', 'onsite_countries', 'onsite_states', 'remote_countries', 'remote_regions']) {
     if (policy[key] != null && !Array.isArray(policy[key])) throw new Error(`workplace_policy.${key} must be a list`);
   }
   const onsite = list(policy.onsite_locations), home = list(policy.remote_countries), regions = list(policy.remote_regions);
+  const onsiteStates = new Set(list(policy.onsite_states).map(v => {
+    const state = USPS_STATES.find(([name, code]) => name === v || code === v);
+    if (!state) throw new Error(`workplace_policy.onsite_states: "${v}" is not a US state name or USPS code`);
+    return state[1];
+  }));
   if (!onsite.length || !home.length) throw new Error('workplace_policy requires onsite_locations and remote_countries lists');
   const homeCodes = new Set(home.flatMap(v => [...countries(countryValue(v), true)]));
   if (!homeCodes.size) throw new Error('workplace_policy.remote_countries must name a country or ISO country code');
@@ -621,7 +652,12 @@ export function buildWorkplacePolicy(policy) {
       // Each place needs its own city and country. Berlin, TX does not borrow
       // Germany from another place in the same posting.
       const places = placeSegments(loc);
-      if (places.some(segment => segmentOnsiteAllowed(segment, onsite, localCodes))) {
+      // onsite_states: a listed city counts only in these states, so Berkeley,
+      // MO is not Berkeley, CA (2026-12-17). Read on the whole string, since the
+      // segments split "San Francisco, WA - Seattle" after its "WA". A city with
+      // no state right after it is judged by its name alone, as before.
+      const stateOk = !onsiteStates.size || onsite.some(city => cityInStates(loc, city, onsiteStates));
+      if (stateOk && places.some(segment => segmentOnsiteAllowed(segment, onsite, localCodes))) {
         return { eligible: true, reason: 'onsite_location_allowed' };
       }
       const cityHit = places.some(segment => has(segment, onsite));

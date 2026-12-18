@@ -30,6 +30,11 @@ as its default; a supplied nonempty country list must name a recognized country.
 
 - Office and hybrid roles must name an allowed onsite location. An explicit
   foreign country prevents a same-named city from matching.
+- `onsite_states` (US state names or USPS codes, optional) does the same for a
+  US state: with `onsite_states: [California]`, "Berkeley, MO", "Fremont, NE"
+  and "Menlo Park, NJ" no longer match a Berkeley, Fremont or Menlo Park on
+  `onsite_locations`. Only a state written right after the city counts, so a
+  multi-city string such as "San Francisco, CA • New York, NY" still matches.
 - Remote roles must show an allowed country or a configured covering region.
   A bare `Remote` label or a timezone requirement is not sufficient evidence.
 - Structured applicant-country restrictions and explicit English eligibility
