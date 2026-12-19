@@ -177,7 +177,12 @@ export const BAND_COLOR = Object.fromEntries(BANDS.map((b, i) => [b.id, BAND_RAM
  * blocks, custom properties and class selectors, so the page's stylesheet is
  * of no use here and the two views are intentionally different documents.
  */
-function rowsTable(rows, max, focus = null) {
+// `moreHref` is where the "+ N more" line points. The dashboard has no route per
+// mail section (new, leaving, this week, left), so every section passes the inbox.
+const moreLine = (n, text, href, cell, span) => `<tr><td colspan="${span}" style="${cell};color:#5e7278;font-size:12.5px">${
+  href ? `<a href="${esc(href)}" style="color:#0f6f6b;text-decoration:none">+ ${n} more ${text}</a>` : `+ ${n} more ${text}`}</td></tr>`;
+
+function rowsTable(rows, max, focus = null, moreHref = '') {
   const shown = rows.slice(0, max);
   const cell = 'padding:8px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
   const head = 'padding:7px 10px;border-bottom:1px solid #c2cdcf;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#4a6068;text-align:left';
@@ -187,9 +192,7 @@ function rowsTable(rows, max, focus = null) {
     <span style="color:#12242c">${esc(r.t)}</span>${focus ? ` <a href="${esc(r.u)}" style="color:#5e7278;font-size:12.5px">posting</a>` : ''}</td>
   <td style="${cell};color:#5e7278;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${r.age === null ? 'no date' : r.age + 'd'}</td>
 </tr>`).join('');
-  const more = rows.length > shown.length
-    ? `<tr><td colspan="3" style="${cell};color:#5e7278;font-size:12.5px">+ ${rows.length - shown.length} more in your pipeline</td></tr>`
-    : '';
+  const more = rows.length > shown.length ? moreLine(rows.length - shown.length, 'in your pipeline', moreHref, cell, 3) : '';
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">
 <tr><th style="${head}">Match</th><th style="${head}">Company &amp; role</th><th style="${head}">Where / age</th></tr>
 ${body}${more}</table>`;
@@ -225,7 +228,7 @@ export function prunedSince(text, since = '') {
   }).filter((e) => e.url && (!since || e.at > since));
 }
 
-function prunedSection(pruned, max, h) {
+function prunedSection(pruned, max, h, moreHref = '') {
   const counts = {};
   for (const e of pruned) counts[e.kind] = (counts[e.kind] || 0) + 1;
   const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
@@ -233,7 +236,7 @@ function prunedSection(pruned, max, h) {
   <td style="${cell}"><a href="${esc(e.url)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(e.company || e.url)}</a><br><span style="color:#5e7278;font-size:12.5px">${esc(e.role || '')}</span></td>
   <td style="${cell};color:#5e7278;font-size:12.5px">${esc(e.reason || e.kind)}</td>
 </tr>`).join('');
-  const more = pruned.length > max ? `<tr><td colspan="2" style="${cell};color:#5e7278;font-size:12.5px">+ ${pruned.length - max} more in data/pruned-log.tsv</td></tr>` : '';
+  const more = pruned.length > max ? moreLine(pruned.length - max, 'left the inbox', moreHref, cell, 2) : '';
   return h(`Left your inbox since the last alert — ${pruned.length}`)
     + `<p style="margin:0 0 6px;font-size:13px;color:#5e7278">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>`
     + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${rows}${more}</table>`;
@@ -424,11 +427,11 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   out.push(`<p style="margin:0 0 4px;font-size:13px;color:#5e7278">career-ops · ${date} · ${model.rows.length} pending across ${new Set(model.rows.map(r => r.c)).size} companies</p>`);
   if (fresh.length) {
     out.push(h(`New since the last alert — ${fresh.length}`));
-    out.push(rowsTable([...fresh].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus));
+    out.push(rowsTable([...fresh].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus, inbox));
   }
   if (upgraded.length) {
     out.push(h(`Now a top match — ${upgraded.length}`));
-    out.push(rowsTable([...upgraded].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus));
+    out.push(rowsTable([...upgraded].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus, inbox));
   }
   if (!fresh.length && !upgraded.length) {
     out.push(`<p style="margin:16px 0">No new postings this run.</p>`);
@@ -443,14 +446,14 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   if (expiring.length) {
     out.push(h(`Leaves your inbox within ${cfg.expiring_warn_days} days — ${expiring.length}`));
     out.push(`<p style="margin:0 0 6px;font-size:13px;color:#5e7278">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
-    out.push(rowsTable(expiring, cfg.max_rows, focus));
+    out.push(rowsTable(expiring, cfg.max_rows, focus, inbox));
     if (inbox) out.push(`<p style="margin:10px 0 0;font-size:13.5px">${link(inbox, 'Shortlist or score them in the inbox')}</p>`);
   }
-  if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h));
+  if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h, inbox));
   // After the run's own news, so a quiet run says so before repeating the week.
   if (week.length) {
     out.push(h(`Best of this week (since ${esc(weekStart)}) — ${week.length}`));
-    out.push(rowsTable(week, cfg.max_rows, focus));
+    out.push(rowsTable(week, cfg.max_rows, focus, inbox));
   }
   if (skills?.top.length) out.push(skillsSection(skills, weekStart, h));
   if (due.length) {
@@ -459,7 +462,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     out.push(`<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${due.slice(0, 5).map(e => `<tr>
   <td style="${cell}"><b>${esc(e.company)}</b><br><span style="color:#5e7278;font-size:12.5px">${esc(e.role)}</span></td>
   <td style="${cell};white-space:nowrap;color:${e.urgency === 'urgent' ? '#a04f2a' : '#9a7420'}">${e.urgency === 'urgent' ? 'they replied' : 'overdue'} · ${e.daysSinceApplication}d</td>
-</tr>`).join('')}${due.length > 5 ? `<tr><td colspan="2" style="${cell};color:#5e7278;font-size:12.5px">+ ${due.length - 5} more</td></tr>` : ''}</table>`);
+</tr>`).join('')}${due.length > 5 ? moreLine(due.length - 5, 'due', app ? app('/followups') : '', cell, 2) : ''}</table>`);
     if (app) out.push(`<p style="margin:8px 0 0;font-size:13.5px">${link(app('/followups'), 'Draft and log them in Follow-ups')}</p>`);
   }
   if (sources && sources.failed.length + sources.partial.length) out.push(sourcesSection(sources, h));

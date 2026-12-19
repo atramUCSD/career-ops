@@ -312,6 +312,14 @@ sent === 'm1'
     && /Shortlist or score them in the inbox/.test(leaving)
     ? pass('the new-postings and leaving-soon sections each link the inbox tab')
     : fail('inbox links missing or doubled');
+  const many = Array.from({ length: 3 }, (_, i) => ({ ...row, u: `https://boards.example/acme/${i}`, left: 1 }));
+  const left = many.map((r) => ({ at: '2026-12-17T03:00:00Z', kind: 'aged', url: r.u, company: 'Acme', role: 'Designer', reason: 'aged out' }));
+  const over = composeBody({ fresh: many, upgraded: [], model, cfg: { ...cfg, max_rows: 1 }, date: '2026-12-17', tailnet: 'pc.tail.ts.net', week: many, expiring: many, pruned: left });
+  const plain = composeBody({ fresh: many, upgraded: [], model, cfg: { ...DEFAULTS, max_rows: 1 }, date: '2026-12-17', week: many, expiring: many, pruned: left });
+  (over.match(/<a href="https:\/\/pc\.tail\.ts\.net\/pipeline\?tab=INBOX"[^>]*>\+ 2 more/g) || []).length === 4
+    && !/data\//.test(over) && !/data\//.test(plain) && /\+ 2 more left the inbox/.test(plain) && !/<a [^>]*>\+ 2/.test(plain)
+    ? pass('every "+ N more" line links the inbox, and no mail names a file path')
+    : fail('"+ N more" links or a file path in the mail');
   local.includes(`href="${row.u.replace('&', '&amp;')}"`) && local.includes('board.test') && !local.includes('focus=') && !local.includes('Sources not fully read')
     ? pass('without Tailscale the mail keeps its old links and has no sources section without health data')
     : fail('fallback mail changed');
