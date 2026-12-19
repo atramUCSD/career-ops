@@ -237,9 +237,24 @@ export function prunedSince(text, since = '') {
   }).filter((e) => e.url && (!since || e.at > since));
 }
 
-function prunedSection(pruned, max, h, moreHref = '') {
+/**
+ * How the pending set moved since `prev`, the last run's snapshot ({ pending:
+ * url[] }), or null without one.
+ */
+export function moveSince(prev, rows) {
+  if (!prev) return null;
+  const then = new Set(prev.pending);
+  const now = new Set(rows.map(r => r.u));
+  return { before: then.size, in: [...now].filter(u => !then.has(u)).length, out: [...then].filter(u => !now.has(u)).length };
+}
+
+function prunedSection(pruned, max, h, moreHref = '', prev = null) {
   const counts = {};
   for (const e of pruned) counts[e.kind] = (counts[e.kind] || 0) + 1;
+  // Not in the last alert's pending set, so never in any mail: why "out" in the
+  // header can be smaller than this section.
+  const was = prev ? new Set(prev.pending) : null;
+  const transient = was ? pruned.filter(e => !was.has(e.url)).length : 0;
   const cell = 'padding:6px 10px;border-bottom:1px solid #d6dedf;font-size:14px;vertical-align:top';
   const rows = pruned.slice(0, max).map(e => `<tr>
   <td style="${cell}"><a href="${esc(e.url)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(e.company || e.url)}</a><br><span style="color:#5e7278;font-size:12.5px">${esc(e.role || '')}</span></td>
@@ -247,7 +262,8 @@ function prunedSection(pruned, max, h, moreHref = '') {
 </tr>`).join('');
   const more = pruned.length > max ? moreLine(pruned.length - max, 'left the inbox', moreHref, cell, 2) : '';
   return h(`Left your inbox since the last alert — ${pruned.length}`)
-    + `<p style="margin:0 0 6px;font-size:13px;color:#5e7278">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>`
+    + `<p style="margin:0 0 6px;font-size:13px;color:#5e7278">${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}${
+      transient ? ` · ${transient} of them arrived after the last alert and left before this one` : ''}</p>`
     + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">${rows}${more}</table>`;
 }
 
@@ -416,7 +432,7 @@ function skillsSection({ found, read, top }, weekStart, h) {
   ].join('\n');
 }
 
-export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [], tailnet = '', sources = null, run = '' }) {
+export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [], tailnet = '', sources = null, run = '', prev = null }) {
   const wrap = s => `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;background:#ffffff;padding:4px">${s}</div>`;
   const h = t => `<h2 style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#4a6068;margin:22px 0 8px">${t}</h2>`;
   // With Tailscale up, the dashboard answers on the phone too, through Serve on
@@ -433,7 +449,13 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   // The phone board has no per-posting route, only its two hash views.
   const cloud = !tailnet && cfg.cloud_url ? cfg.cloud_url.replace(/[#/]+$/, '') : '';
   const out = [];
-  out.push(`<p style="margin:0 0 4px;font-size:13px;color:#5e7278">career-ops · ${date} · ${model.rows.length} pending across ${new Set(model.rows.map(r => r.c)).size} companies</p>`);
+  // Against the last alert's own pending set, so last + in − out = pending
+  // exactly. "In" is larger than "New" by the rows below min_match and the
+  // rows seen in an earlier run; "out" is every way a row leaves, the
+  // dashboard's scores and skips included.
+  const flow = moveSince(prev, model.rows);
+  out.push(`<p style="margin:0 0 4px;font-size:13px;color:#5e7278">career-ops · ${date} · ${model.rows.length} pending across ${new Set(model.rows.map(r => r.c)).size} companies${
+    flow ? ` · ${flow.before} at the last alert, ${flow.in} in, ${flow.out} out` : ''}</p>`);
   if (fresh.length) {
     out.push(h(`New since the last alert — ${fresh.length}`));
     out.push(rowsTable([...fresh].sort((a, b) => b.cb - a.cb), cfg.max_rows, focus, inbox));
@@ -458,7 +480,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     out.push(rowsTable(expiring, cfg.max_rows, focus, inbox));
     if (inbox) out.push(`<p style="margin:10px 0 0;font-size:13.5px">${link(inbox, 'Shortlist or score them in the inbox')}</p>`);
   }
-  if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h, inbox));
+  if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h, inbox, prev));
   // After the run's own news, so a quiet run says so before repeating the week.
   if (week.length) {
     out.push(h(`Best of this week (since ${esc(weekStart)}) — ${week.length}`));
@@ -477,9 +499,8 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   if (sources && sources.failed.length + sources.partial.length) out.push(sourcesSection(sources, h));
   out.push(h('Snapshot'));
   out.push(`<p style="margin:0;font-size:14px;line-height:1.6">
-    ${BANDS.filter(b => b.id !== 'blocked').map(b =>
-      `${model.rows.filter(r => r.cbBand === b.id).length} ${b.id}`).join(' · ')} ·
-    ${model.expired.count} retired to date${app ? ` · ${link(app('/pipeline'), 'open Pipeline')}` : ''}</p>`);
+    ${BANDS.map(b => `${model.rows.filter(r => r.cbBand === b.id).length} ${b.id}`).join(' · ')} ·
+    ${model.expired.count} expired to date${app ? ` · ${link(app('/pipeline'), 'open Pipeline')}` : ''}</p>`);
   // Labels match the app's nav (web/src/lib/nav-items.ts).
   const desk = app ? [['/', 'Home'], ['/pipeline', 'Pipeline'], ['/board', 'Board'], ['/followups', 'Follow-ups'],
     ['/cv', 'CV'], ['/analytics', 'Analytics'], ['/setup', 'Setup'], ['/config', 'Config']].map(([p, t]) => link(app(p), t)) : [];
@@ -568,16 +589,17 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   // Local, not UTC: the 19:00 run is already tomorrow in UTC west of Greenwich.
   const date = localToday(now);
   const { fresh, upgraded, nextSeen, nextStrong } = diffRows(m.rows, state, config);
-  const retired = Math.max(0, m.expired.count - state.expired);
+  // Newly confirmed-expired postings. Only this wakes a quiet run; the subject's
+  // "retired" is the Left-your-inbox count below, every reason included.
+  const expiredNow = Math.max(0, m.expired.count - state.expired);
   // A test proves the pipe works, so it sends even when nothing changed.
-  const quiet = !test && config.quiet_if_empty && !fresh.length && !upgraded.length && !retired;
+  const quiet = !test && config.quiet_if_empty && !fresh.length && !upgraded.length && !expiredNow;
 
   const artifactPath = join(root, ARTIFACT_PATH);
   const attachment = config.attach_artifact && existsSync(artifactPath)
     ? { name: 'pipeline-artifact.html', content: readFileSync(artifactPath, 'utf-8') }
     : null;
 
-  const subject = (test ? '[test] ' : '') + subjectFor({ fresh, upgraded, retired, date });
   // The digest is optional; a tracker it cannot read must not cost the alert.
   let due = [];
   if (config.dashboard_url) {
@@ -622,11 +644,13 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
     const health = join(root, 'data/portal-health.tsv');
     if (existsSync(health)) sources = unreadSources(readFileSync(health, 'utf-8'));
   } catch (e) { console.error(`source health FAILED - ${e.message}`); }
+  const retired = pruned.length;
+  const subject = (test ? '[test] ' : '') + subjectFor({ fresh, upgraded, retired, date });
   // Only a mail that already links into the dashboard moves to its tailnet name.
   const tail = config.dashboard_url ? (tailnet ?? tailnetHost()) : '';
   // The run id is the lastRun this send records, so a link names its own mail.
   const run = now.toISOString();
-  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned, tailnet: tail, sources, run });
+  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned, tailnet: tail, sources, run, prev: state.runs.at(-1) || null });
   return {
     quiet,
     subject,

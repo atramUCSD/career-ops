@@ -196,6 +196,36 @@ linked.includes('href="http://127.0.0.1:3000/pipeline"') && linked.includes('hre
     : fail(`run links or snapshots wrong: ${JSON.stringify({ dash: dash.slice(0, 3), n: runs.length })}`);
 }
 
+// The counts agree: the subject's "retired" is the Left-your-inbox count, the
+// header reconciles with the last alert, and the snapshot bands sum to pending.
+{
+  const root = mkdtempSync(join(tmpdir(), 'notify-recon-'));
+  mkdirSync(join(root, 'data'));
+  const u = (n) => `https://x.test/r${n}`;
+  const last = '2026-12-19T03:12:00.000Z';
+  writeFileSync(join(root, 'data/alert-state.json'), JSON.stringify({ seen: [u(1), u(2), u(3)], strong: [], expired: 5, lastRun: last, runs: [{ id: last, pending: [u(1), u(2), u(3)] }] }));
+  writeFileSync(join(root, 'data/pruned-log.tsv'), 'at\tkind\turl\tcompany\trole\treason\n'
+    + `2026-12-19T03:08:00.000Z\taged\t${u(7)}\tOld\tBefore\tbefore the last alert\n`
+    + `2026-12-19T15:06:00.000Z\taged\t${u(3)}\tAcme\tDesigner\taged out\n`
+    + `2026-12-19T15:06:00.000Z\tlocation\t${u(9)}\tBeta\tEngineer\toff-policy\n`);
+  let run = null;
+  try {
+    run = composeRun({
+      root, tailnet: '', cfg: { ...DEFAULTS, to: 'me@example.com', min_match: 0 },
+      model: { rows: [row({ u: u(1) }), row({ u: u(4), cb: 0, cbBand: 'blocked' })], expired: { count: 6 }, generated: '2026-12-19' },
+      now: new Date('2026-12-19T15:12:00Z'),
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  const text = run.html.replace(/\s+/g, ' ');
+  run.subject.includes('1 new') && run.subject.includes('2 retired') && run.counts.retired === 2
+    && /Left your inbox since the last alert — 2/.test(text)
+    && text.includes('3 at the last alert, 1 in, 2 out')
+    && text.includes('1 of them arrived after the last alert and left before this one')
+    && /1 strong · 0 ordinary · 0 low · 1 blocked · 6 expired to date/.test(text) && !/retired to date/.test(text)
+    ? pass('subject retired = Left your inbox, the header reconciles with the last alert, and the bands include blocked')
+    : fail(`counts disagree: ${run.subject} / ${text.match(/career-ops · [^<]*/)?.[0]} / ${text.match(/\d+ premier[^<]*/)?.[0]}`);
+}
+
 {
   const root = mkdtempSync(join(tmpdir(), 'notify-cfg-'));
   mkdirSync(join(root, 'config'));
