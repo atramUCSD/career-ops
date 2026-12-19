@@ -76,7 +76,6 @@ export const DEFAULTS = {
   max_rows: 15,
   quiet_if_empty: true,
   attach_artifact: false,
-  artifact_url: '',
   // Base URLs of the local web dashboard and the Cloudflare phone board. Either
   // one set adds links into that app; the local one also adds the follow-ups
   // digest. Blank keeps the mail as it was, which is what a profile layer mailed
@@ -464,7 +463,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   out.push(`<p style="margin:0;font-size:14px;line-height:1.6">
     ${BANDS.filter(b => b.id !== 'blocked').map(b =>
       `${model.rows.filter(r => r.cbBand === b.id).length} ${b.id}`).join(' · ')} ·
-    ${model.expired.count} retired to date${cfg.artifact_url ? ` · <a href="${esc(cfg.artifact_url)}" style="color:#0f6f6b">open the full page</a>` : ''}</p>`);
+    ${model.expired.count} retired to date${app ? ` · ${link(app('/pipeline'), 'open Pipeline')}` : ''}</p>`);
   // Labels match the app's nav (web/src/lib/nav-items.ts).
   const desk = app ? [['/', 'Home'], ['/pipeline', 'Pipeline'], ['/board', 'Board'], ['/followups', 'Follow-ups'],
     ['/cv', 'CV'], ['/analytics', 'Analytics'], ['/setup', 'Setup'], ['/config', 'Config']].map(([p, t]) => link(app(p), t)) : [];

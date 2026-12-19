@@ -98,7 +98,7 @@ DEFAULTS.attach_artifact === false
 
 // The body must survive a client that strips <style>, so it cannot rely on one.
 const html = composeBody({
-  fresh: [a], upgraded: [], cfg: { ...DEFAULTS, artifact_url: 'https://claude.ai/x' }, date: '2026-08-21',
+  fresh: [a], upgraded: [], cfg: DEFAULTS, date: '2026-08-21',
   model: { rows: [a, b], expired: { count: 4 } },
 });
 !/<style|<script|var\(--/.test(html) && html.includes('style="')

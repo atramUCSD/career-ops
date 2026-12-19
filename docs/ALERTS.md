@@ -198,10 +198,10 @@ missing from the mail.
 ## Known limitation
 
 **A scheduled run cannot republish the artifact.** `Artifact` is a Claude Code
-tool, not a CLI, so a headless `node` run cannot call it. The mail therefore
-links the last version published from a Claude session, which may lag. Set
-`artifact_url` in `config/alerts.yml` to include the link, or leave it blank to
-omit it. For a copy that is always current, set `attach_artifact: true`.
+tool, not a CLI, so a headless `node` run cannot call it, and a published copy
+froze at whatever a Claude session last sent. The mail no longer links one: its
+Snapshot links the dashboard's Pipeline when `dashboard_url` is set. For a copy
+that is always current, set `attach_artifact: true`.
 
 **Links into the full app are opt-in.** `dashboard_url` (the local web
 dashboard) adds a Pipeline link under the new postings, a "Follow-ups due"

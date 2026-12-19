@@ -32,11 +32,6 @@ alerts:
   # separate static rendering — mail clients strip the page's script and CSS.
   attach_artifact: false
 
-  # Link to the published artifact. Optional: a scheduled node run cannot
-  # republish it, so this points at the last version published from a Claude
-  # session and may lag the current run.
-  artifact_url: ""
-
   # Links into the full app. dashboard_url is the local web dashboard
   # (http://127.0.0.1:3000 by default); set, it adds an inbox link under the
   # new postings, a "Follow-ups due" digest, and a row of links to the app's
