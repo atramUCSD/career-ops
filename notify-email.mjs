@@ -414,6 +414,9 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   // Without Tailscale the mail keeps the loopback and Cloudflare links.
   const base = tailnet ? `https://${tailnet}` : cfg.dashboard_url ? cfg.dashboard_url.replace(/\/+$/, '') : '';
   const app = base ? path => base + path : null;
+  // The triage queue. INBOX is the default tab, but the explicit tab survives a
+  // default change and is the form the app's own links use (pipeline-view.tsx).
+  const inbox = app ? app('/pipeline?tab=INBOX') : '';
   const focus = tailnet ? url => `${base}/pipeline?focus=${encodeURIComponent(url)}` : null;
   // The phone board has no per-posting route, only its two hash views.
   const cloud = !tailnet && cfg.cloud_url ? cfg.cloud_url.replace(/[#/]+$/, '') : '';
@@ -433,7 +436,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     // The desk link is loopback and dead on the phone the mail is often read on.
     const acts = [
       cloud && link(cloud + '/#postings', 'Shortlist on your phone'),
-      app && link(app('/pipeline'), cloud ? 'Score at your desk' : 'Score, shortlist or dismiss these in Pipeline'),
+      inbox && link(inbox, cloud ? 'Score at your desk' : 'Score, shortlist or dismiss these in the inbox'),
     ].filter(Boolean);
     out.push(`<p style="margin:10px 0 0;font-size:13.5px">${acts.join(' · ')}</p>`);
   }
@@ -441,6 +444,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
     out.push(h(`Leaves your inbox within ${cfg.expiring_warn_days} days — ${expiring.length}`));
     out.push(`<p style="margin:0 0 6px;font-size:13px;color:#5e7278">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
     out.push(rowsTable(expiring, cfg.max_rows, focus));
+    if (inbox) out.push(`<p style="margin:10px 0 0;font-size:13.5px">${link(inbox, 'Shortlist or score them in the inbox')}</p>`);
   }
   if (pruned.length) out.push(prunedSection(pruned, cfg.max_rows, h));
   // After the run's own news, so a quiet run says so before repeating the week.

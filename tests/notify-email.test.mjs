@@ -306,6 +306,12 @@ sent === 'm1'
     && /Not read:<\/b> Deloitte \(rate-limited\)/.test(tail) && /Partly read:<\/b> Microsoft/.test(tail)
     ? pass('with a tailnet name, rows open on the dashboard, the posting link stays, and missed boards are listed')
     : fail('tailnet mail links or sources section wrong');
+  const leaving = composeBody({ fresh: [], upgraded: [], model, cfg, date: '2026-12-17', tailnet: 'pc.tail.ts.net', expiring: [{ ...row, left: 1 }] });
+  (tail.match(/href="https:\/\/pc\.tail\.ts\.net\/pipeline\?tab=INBOX"/g) || []).length === 1
+    && (leaving.match(/href="https:\/\/pc\.tail\.ts\.net\/pipeline\?tab=INBOX"/g) || []).length === 1
+    && /Shortlist or score them in the inbox/.test(leaving)
+    ? pass('the new-postings and leaving-soon sections each link the inbox tab')
+    : fail('inbox links missing or doubled');
   local.includes(`href="${row.u.replace('&', '&amp;')}"`) && local.includes('board.test') && !local.includes('focus=') && !local.includes('Sources not fully read')
     ? pass('without Tailscale the mail keeps its old links and has no sources section without health data')
     : fail('fallback mail changed');
