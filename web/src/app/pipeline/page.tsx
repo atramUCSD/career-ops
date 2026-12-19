@@ -1,5 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { Suspense } from "react";
-import { pdfReadyReportNumbers, pipelineSummary, readAwaitingAges, readCommuteIndex, readInboxAges, readTrackerShape, readTriageProfile, readLinkedReport, requestReportReader, withAppliedDates, withCloseDates, withPostingDates, type Application, type InboxJob } from "@/lib/career-ops";
+import { pdfReadyReportNumbers, pipelineSummary, readAwaitingAges, readCommuteIndex, readInboxAges, readTrackerShape, readTriageProfile, readLinkedReport, requestReportReader, userRoot, withAppliedDates, withCloseDates, withPostingDates, type Application, type InboxJob } from "@/lib/career-ops";
 import { parseReport } from "@/lib/format";
 import { applyPostingUrl } from "@/lib/posting-url.mjs";
 import { hideableStatus, openDecisionStatus, rowHiddenReason } from "@/lib/pipeline-freshness.mjs";
@@ -11,6 +13,7 @@ import { orderInbox, scorePosting } from "@/lib/core/inbox-rank.mjs";
 import { applyInboxFit, loadFitTargets } from "@/lib/inbox-fit-profile.mjs";
 import { localDay } from "@/lib/home/awaiting.mjs";
 import { COMMUTE_FILE, commuteByRow, type CommuteCell } from "@/lib/pipeline-commute.mjs";
+import { alertRunNote, pendingUrls } from "@/lib/alert-run.mjs";
 
 export const dynamic = "force-dynamic"; // always read fresh local files
 
@@ -20,8 +23,8 @@ const INBOX_SHIP_CAP = 300;
 
 // Tracker tabs show the inbox only as a count, so they get the count and not
 // the postings. The inbox is most of the page payload on a large pipeline.
-export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; all?: string | string[]; focus?: string | string[] }> }) {
-  const { tab, all, focus } = await searchParams;
+export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; all?: string | string[]; focus?: string | string[]; run?: string | string[] }> }) {
+  const { tab, all, focus, run } = await searchParams;
   const onInbox = pipelineTab(tab) === "INBOX";
   const summary = pipelineSummary();
   const reportUrlOf = reportUrlReader();
@@ -96,9 +99,34 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
         commute={commute}
         commuteError={commuteError}
         triage={onInbox ? readTriageProfile() : undefined}
+        alertNote={onInbox && typeof run === "string" ? readAlertRunNote(run, typeof focus === "string" ? focus : "") : null}
       />
     </Suspense>
   );
+}
+
+/** What changed since the alert mail a link came from (lib/alert-run.mjs),
+ *  with its times in this machine's zone. Any file it cannot read only costs
+ *  the note. */
+function readAlertRunNote(run: string, focus: string) {
+  const data = path.join(userRoot(), "data");
+  const read = (name: string) => {
+    try {
+      return fs.readFileSync(path.join(data, name), "utf-8");
+    } catch {
+      return "";
+    }
+  };
+  let state = null;
+  try {
+    state = JSON.parse(read("alert-state.json") || "null");
+  } catch {
+    // A torn state file reads as no snapshot.
+  }
+  const note = alertRunNote({ run, focus, state, pending: pendingUrls(read("pipeline.md")), prunedTsv: read("pruned-log.tsv") });
+  if (!note) return null;
+  const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return { ...note, builtAt: when(note.builtAt), focusLeft: note.focusLeft && { ...note.focusLeft, at: when(note.focusLeft.at) } };
 }
 
 /** The report's `**URL:**` field per tracker row, read once per row for both

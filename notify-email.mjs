@@ -111,14 +111,14 @@ export function loadConfig(root = ROOT) {
 
 export function loadState(root = ROOT) {
   const path = join(root, STATE_PATH);
-  if (!existsSync(path)) return { seen: [], strong: [], expired: 0, lastRun: null };
+  if (!existsSync(path)) return { seen: [], strong: [], expired: 0, lastRun: null, runs: [] };
   try {
     const s = JSON.parse(readFileSync(path, 'utf-8'));
-    return { seen: s.seen || [], strong: s.strong || [], expired: s.expired || 0, lastRun: s.lastRun || null };
+    return { seen: s.seen || [], strong: s.strong || [], expired: s.expired || 0, lastRun: s.lastRun || null, runs: s.runs || [] };
   } catch {
     // A corrupt state file must not wedge the alert. Treat it as a first run:
     // one noisy email beats a silent scheduler.
-    return { seen: [], strong: [], expired: 0, lastRun: null };
+    return { seen: [], strong: [], expired: 0, lastRun: null, runs: [] };
   }
 }
 
@@ -153,6 +153,15 @@ export function diffRows(rows, state, { min_match = 0, min_reply_odds } = {}) {
   const nextStrong = [...new Set([...state.strong, ...rows.filter(top).map(r => r.u)])];
   return { fresh, upgraded, nextSeen, nextStrong };
 }
+
+// Pending URLs of the last runs, keyed by run id (the lastRun ISO time each mail
+// links as &run=). The dashboard diffs one against pipeline.md to tell the
+// reader of an older mail how far the inbox has moved (web/src/lib/alert-run.mjs).
+// 14 is a week of twice-daily runs, about 1 MB at 800 pending.
+export const RUN_SNAPSHOTS = 14;
+
+/** `href` with run=<id> added, so the dashboard knows which mail it came from. */
+export const withRun = (href, run) => (run ? `${href}${href.includes('?') ? '&' : '?'}run=${encodeURIComponent(run)}` : href);
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -407,7 +416,7 @@ function skillsSection({ found, read, top }, weekStart, h) {
   ].join('\n');
 }
 
-export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [], tailnet = '', sources = null }) {
+export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week = [], weekStart = '', skills = null, expiring = [], pruned = [], tailnet = '', sources = null, run = '' }) {
   const wrap = s => `<div style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#12242c;background:#ffffff;padding:4px">${s}</div>`;
   const h = t => `<h2 style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#4a6068;margin:22px 0 8px">${t}</h2>`;
   // With Tailscale up, the dashboard answers on the phone too, through Serve on
@@ -416,11 +425,11 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   // board is then left out: it is a copy that only a sync keeps current.
   // Without Tailscale the mail keeps the loopback and Cloudflare links.
   const base = tailnet ? `https://${tailnet}` : cfg.dashboard_url ? cfg.dashboard_url.replace(/\/+$/, '') : '';
-  const app = base ? path => base + path : null;
+  const app = base ? path => withRun(base + path, run) : null;
   // The triage queue. INBOX is the default tab, but the explicit tab survives a
   // default change and is the form the app's own links use (pipeline-view.tsx).
   const inbox = app ? app('/pipeline?tab=INBOX') : '';
-  const focus = tailnet ? url => `${base}/pipeline?focus=${encodeURIComponent(url)}` : null;
+  const focus = tailnet ? url => app(`/pipeline?focus=${encodeURIComponent(url)}`) : null;
   // The phone board has no per-posting route, only its two hash views.
   const cloud = !tailnet && cfg.cloud_url ? cfg.cloud_url.replace(/[#/]+$/, '') : '';
   const out = [];
@@ -615,7 +624,9 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   } catch (e) { console.error(`source health FAILED - ${e.message}`); }
   // Only a mail that already links into the dashboard moves to its tailnet name.
   const tail = config.dashboard_url ? (tailnet ?? tailnetHost()) : '';
-  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned, tailnet: tail, sources });
+  // The run id is the lastRun this send records, so a link names its own mail.
+  const run = now.toISOString();
+  const html = composeBody({ fresh, upgraded, model: m, cfg: config, date, due, week, weekStart, skills, expiring, pruned, tailnet: tail, sources, run });
   return {
     quiet,
     subject,
@@ -623,7 +634,10 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
     to: config.to,
     counts: { fresh: fresh.length, upgraded: upgraded.length, retired, pending: m.rows.length },
     mime: quiet ? '' : encodeMime({ to: config.to, subject, html, attachment }),
-    nextState: { seen: nextSeen, strong: nextStrong, expired: m.expired.count, lastRun: now.toISOString() },
+    nextState: {
+      seen: nextSeen, strong: nextStrong, expired: m.expired.count, lastRun: run,
+      runs: [...state.runs, { id: run, pending: m.rows.map(r => r.u) }].slice(-RUN_SNAPSHOTS),
+    },
   };
 }
 

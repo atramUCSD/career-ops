@@ -39,6 +39,7 @@ import { trackerEmptyMessage } from "@/lib/tracker-empty.mjs";
 import { listEntrySync } from "@/lib/history-back.mjs";
 import { pipelineFindRolesHref } from "@/lib/scan-on-load.mjs";
 import { useT } from "@/components/i18n-provider";
+import type { AlertRunNote } from "@/lib/alert-run.mjs";
 import { translateStatus } from "@/lib/i18n";
 import { rich } from "@/lib/i18n/rich";
 import { emptyStageTabs, scoreCell, scoreLegendSentence, tabMeaning, NO_SCORE_KEY, NO_SCORE_TITLE } from "@/lib/pipeline-legend.mjs";
@@ -136,6 +137,7 @@ export function PipelineView({
   commute = null,
   commuteError = null,
   triage,
+  alertNote = null,
 }: {
   applications: Application[];
   inbox: InboxJob[] | null;
@@ -155,6 +157,8 @@ export function PipelineView({
   commuteError?: string | null;
   /** The candidate's own triage config (config/profile.yml) for the inbox's warnings. */
   triage?: TriageProfile;
+  /** What changed since the alert mail this visit came from (?run=), times already formatted. */
+  alertNote?: AlertRunNote | null;
 }) {
   const hasCv = useMemo(() => new Set(cvRows), [cvRows]);
   const params = useSearchParams();
@@ -1255,6 +1259,21 @@ export function PipelineView({
             <>
               {inboxFitError && (
                 <p role="alert" className="mt-2 whitespace-pre-wrap text-xs text-bad-text">{inboxFitError}</p>
+              )}
+              {alertNote && (
+                <p role="status" className="mt-2 text-xs text-muted">
+                  {alertNote.known
+                    ? (alertNote.arrived + alertNote.left > 0) && t("This alert was built at {time}; {changed} rows changed since ({arrived} new, {left} left).", {
+                      time: alertNote.builtAt,
+                      changed: alertNote.arrived + alertNote.left,
+                      arrived: alertNote.arrived,
+                      left: alertNote.left,
+                    })
+                    : alertNote.stale && t("This alert was built at {time}, before the newest one; the inbox has changed since.", { time: alertNote.builtAt })}
+                  {alertNote.focusLeft && (
+                    <>{" "}{t("The posting you opened left your inbox on {at}: {reason}.", { at: alertNote.focusLeft.at, reason: alertNote.focusLeft.reason })}</>
+                  )}
+                </p>
               )}
               {inbox.length < inboxCount && (
                 <p className="mt-2 text-xs text-muted">

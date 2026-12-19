@@ -215,6 +215,11 @@ name, each posting's company opens it on the dashboard
 (`/pipeline?focus=<posting url>`, with Shortlist, Skip and Score), a small
 "posting" link keeps the employer's page, and the Cloudflare links are left
 out. Without Tailscale the links fall back to `dashboard_url` and `cloud_url`.
+Every dashboard link carries `run=<id>`, the time the mail was composed, and
+`data/alert-state.json` keeps the pending URLs of the last 14 runs under those
+ids. Opened from a mail, the inbox says when that mail was built and how many
+rows have arrived or left since, and when the focused posting has left, why
+(from `data/pruned-log.tsv`).
 A digest that fails to read the tracker is logged as `followups digest
 FAILED` and dropped; the mail still goes out. A profile layer's mail leaves both blank, because its
 reader cannot reach this machine. The digest uses the owner's follow-up

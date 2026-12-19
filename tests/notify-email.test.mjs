@@ -170,6 +170,32 @@ linked.includes('href="http://127.0.0.1:3000/pipeline"') && linked.includes('hre
     : fail('a follow-ups digest failure killed the mail');
 }
 
+// Every dashboard link names its mail (&run=), and the state keeps that run's
+// pending set so the dashboard can say how far the inbox has moved since.
+{
+  const root = mkdtempSync(join(tmpdir(), 'notify-run-'));
+  mkdirSync(join(root, 'data'));
+  const old = Array.from({ length: 14 }, (_, i) => ({ id: `2026-08-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`, pending: [] }));
+  writeFileSync(join(root, 'data/alert-state.json'), JSON.stringify({ seen: [], strong: [], expired: 0, lastRun: old[13].id, runs: old }));
+  let run = null;
+  try {
+    run = composeRun({
+      root, tailnet: 'pc.tail.ts.net', cfg: { ...DEFAULTS, to: 'me@example.com', dashboard_url: 'http://127.0.0.1:3000', cloud_url: 'https://board.test' },
+      model: { rows: [a, b], expired: { count: 0 }, generated: '2026-08-21' },
+      now: new Date('2026-08-21T00:00:00Z'),
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  const hrefs = [...run.html.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  const dash = hrefs.filter((h) => h.startsWith('https://pc.tail.ts.net'));
+  const runs = run.nextState.runs;
+  dash.length > 5 && dash.every((h) => new URL(h).searchParams.get('run') === '2026-08-21T00:00:00.000Z')
+    && hrefs.filter((h) => !h.startsWith('https://pc.tail.ts.net')).every((h) => !h.includes('run='))
+    && runs.length === 14 && runs[0].id === old[1].id && runs[13].id === run.nextState.lastRun
+    && JSON.stringify(runs[13].pending) === JSON.stringify([a.u, b.u])
+    ? pass('every dashboard link carries the run id, postings do not, and the state keeps the last 14 runs\' pending sets')
+    : fail(`run links or snapshots wrong: ${JSON.stringify({ dash: dash.slice(0, 3), n: runs.length })}`);
+}
+
 {
   const root = mkdtempSync(join(tmpdir(), 'notify-cfg-'));
   mkdirSync(join(root, 'config'));
