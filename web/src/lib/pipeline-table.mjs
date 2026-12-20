@@ -49,7 +49,10 @@ export function parseInbox(md) {
   for (const line of splitLines(md)) {
     const m = line.match(/^\s*-\s*\[([ xX])\]\s*(.+)$/);
     if (!m) continue;
+    // scan.mjs sanitizeMarkdownField escapes `\`, `[` and `]` in every cell; the
+    // URL cell keeps its escapes, since it is matched against the file as written.
     const all = m[2].split("|").map((s) => s.trim());
+    const text = (s) => s?.replace(/\\([\\[\]])/g, "$1");
     const urlIndex = all.findIndex((seg) => ROW_TARGET.test(seg));
     if (urlIndex < 0) continue;
     const labels = new Map();
@@ -67,9 +70,9 @@ export function parseInbox(md) {
     jobs.push({
       done: m[1].toLowerCase() === "x",
       url: all[urlIndex],
-      company: positional[0] ?? "",
-      role: positional[1] ?? "",
-      location: positional[2] || undefined, // optional 4th column (#1015)
+      company: text(positional[0]) ?? "",
+      role: text(positional[1]) ?? "",
+      location: text(positional[2]) || undefined, // optional 4th column (#1015)
       compensation: positional[3] || undefined, // optional 5th column (#1017); 6th+ ignored
       // the row's own posting date (scan.mjs `posted:` label) — a more direct
       // freshness signal than the scan-history join, which stays as fallback

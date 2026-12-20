@@ -44,7 +44,7 @@
 
 import { appendFileSync, existsSync, readFileSync } from 'fs';
 import { parseExpiredLog, EXPIRED_LOG_PATH } from './expired-log.mjs';
-import { buildLocationFilter, normalizeUrlForDedup } from './scan.mjs';
+import { buildLocationFilter, normalizeUrlForDedup, unescapeMarkdownField } from './scan.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
@@ -66,7 +66,7 @@ export function prunedLogLines(text, moved, at) {
   const byUrl = new Map();
   for (const line of text.split('\n')) {
     const m = /^- \[ \] (\S+) \| ([^|]*) \| ([^|]*)/.exec(line.trim());
-    if (m) byUrl.set(m[1], { company: m[2].trim(), role: m[3].trim() });
+    if (m) byUrl.set(m[1], { company: unescapeMarkdownField(m[2].trim()), role: unescapeMarkdownField(m[3].trim()) });
   }
   const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
   return moved.map((m) => {

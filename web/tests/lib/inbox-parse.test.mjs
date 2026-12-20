@@ -141,3 +141,10 @@ test("a CRLF bare URL row still parses", () => {
   assert.ok(!jobs[0].url.includes("\r"));
   assert.equal(jobs[0].company, "");
 });
+
+test("escaped brackets in company, role and location read as written", () => {
+  const [job] = parseInbox("- [ ] https://x.test/9 | Acme | Sr. Product Designer \\[SK-29710\\] | San Jose\n");
+  assert.equal(job.role, "Sr. Product Designer [SK-29710]");
+  assert.equal(job.company, "Acme");
+  assert.equal(job.location, "San Jose");
+});

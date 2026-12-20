@@ -99,3 +99,11 @@ JSON.stringify(selectForEvaluation(pool, { maxEvals: 8, lanes: LANES })) === JSO
 selectForEvaluation(classifyRows(rows, LANES), { maxEvals: 100, lanes: LANES }).length === 3
   ? pass('a budget larger than the pool returns the whole pool')
   : fail('an oversized budget did not return every row');
+
+// The scanner escapes brackets in a cell; the reader hands back the text as written.
+{
+  const [r] = parsePendingRows('## Pending\n- [ ] https://x.test/9 | Acme | Sr. Product Designer \\[SK-29710\\] | San Jose, CA\n');
+  r.title === 'Sr. Product Designer [SK-29710]' && r.company === 'Acme' && r.location === 'San Jose, CA'
+    ? pass('a pending row\'s escaped brackets are unescaped')
+    : fail(`escaped title read as ${JSON.stringify(r.title)}`);
+}

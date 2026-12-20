@@ -40,6 +40,7 @@ import { loadLanes, laneForTitle, checkLaneRegistration } from './lanes.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 
 import { getCareerOpsRoot } from './path-resolver.mjs';
+import { unescapeMarkdownField } from './scan.mjs';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || join(getCareerOpsRoot(), 'data', 'pipeline.md');
 
@@ -68,7 +69,9 @@ export function parsePendingRows(text) {
     const m = PENDING_ITEM_RE.exec(line.trim());
     if (!m) continue;
     const [, url, rest] = m;
-    const cells = rest.split('|').map(c => c.trim()).filter(Boolean);
+    // The scanner escapes `\`, `[` and `]` in each cell (sanitizeMarkdownField);
+    // undone here so "Designer \[SK-29710\]" reaches the mail and the page as written.
+    const cells = rest.split('|').map(c => unescapeMarkdownField(c.trim())).filter(Boolean);
     const positional = [];
     const labeled = {};
     for (const cell of cells) {
