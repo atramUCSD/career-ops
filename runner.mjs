@@ -28,12 +28,12 @@
  * on /review (see apply-runner/chain.mjs).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { LIVENESS_STALL_MS, parsePendingRows, runLiveness } from './swarm.mjs';
+import { LIVENESS_STALL_MS, parsePendingRows, runLiveness, skipsHost } from './swarm.mjs';
 
 const STALLED = `stalled ${LIVENESS_STALL_MS / 60000} min, killed - `;
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -43,9 +43,25 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 export const EXE = 'career-ops.exe';
 const LOG = join('data', 'alert-log.tsv');
 
-/** Spawns `node <argv>` from the repo root and returns its exit code. */
-export const nodeExec = root => argv =>
-  spawnSync(process.execPath, argv, { cwd: root, stdio: 'inherit' }).status ?? 1;
+/** Spawns `node <argv>` from the repo root and returns its exit code; 124 when `timeout` (ms) ran out. */
+export const nodeExec = root => (argv, { timeout } = {}) => {
+  const r = spawnSync(process.execPath, argv, { cwd: root, stdio: 'inherit', timeout });
+  return r.error?.code === 'ETIMEDOUT' ? 124 : r.status ?? 1;
+};
+
+/**
+ * A layer's pending URLs, LinkedIn left out as in the owner's run, in a temp
+ * file for check-liveness --file. '' when there is nothing to check.
+ */
+export function layerLivenessFile(layerDir) {
+  let text = '';
+  try { text = readFileSync(join(layerDir, 'data', 'pipeline.md'), 'utf-8'); } catch { return ''; }
+  const urls = parsePendingRows(text).map(r => r.url).filter(u => !skipsHost(u, ['linkedin.com']));
+  if (!urls.length) return '';
+  const file = join(mkdtempSync(join(tmpdir(), 'layer-liveness-')), 'pending.txt');
+  writeFileSync(file, urls.join('\n') + '\n');
+  return file;
+}
 
 /**
  * Appends `when stage result` rows to data/alert-log.tsv. Every row of one run
@@ -132,6 +148,19 @@ export function alert({ exec, log, root = ROOT }) {
       log(`profile ${name} scan`, 'FAILED - mail skipped');
       stopped(exec, log, `the ${name} profile's scan failed, so its alert was skipped`);
       continue;
+    }
+    // Liveness as the owner's swarm runs it (API only, no LinkedIn), so the
+    // prune below also drops the layer's dead postings, not only its old ones.
+    // It writes the layer's data/expired-jobs.md. Exit 1 is its normal "found a
+    // dead posting", so only the timeout is a failure here.
+    // ponytail: spawnSync's timeout kills profiles.mjs, not the check-liveness it
+    // started, and a crash reads as exit 1. runLiveness has the Results-line and
+    // tree-kill guard, if alert() ever goes async.
+    const pending = layerLivenessFile(join(root, dir));
+    if (pending) {
+      const live = exec(['profiles.mjs', 'run', name, 'check-liveness.mjs', '--api-only', '--file', pending], { timeout: LIVENESS_STALL_MS });
+      rmSync(dirname(pending), { recursive: true, force: true });
+      if (live === 124) log(`profile ${name} liveness`, `FAILED - ${STALLED}continuing`);
     }
     if (exec(['profiles.mjs', 'run', name, 'prune-pipeline.mjs', '--location', '--max-age', INBOX_MAX_AGE_DAYS, '--quiet'])) {
       log(`profile ${name} prune`, 'FAILED - continuing');

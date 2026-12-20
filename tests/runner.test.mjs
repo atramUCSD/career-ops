@@ -45,12 +45,13 @@ test('alert: full chain, owner then layers then hub, calendar, the owner mail, t
   const { exec, calls } = fakeExec();
   const { log, rows } = fakeLog();
   assert.equal(alert({ exec, log, root }), 0);
-  assert.deepEqual(calls, [
+  assert.deepEqual(calls.map(c => c.replace(/--file \S+/, '--file <pending>')), [
     'swarm.mjs --scan --since 45 --stale 45 --max-age 14 --liveness-skip linkedin.com',
     'enrich-jd.mjs --skip linkedin.com',
     'build-artifact.mjs',
     `build-artifact.mjs --as-profile plain --out ${join('output', 'pipeline-plain.html')}`,
     'profiles.mjs run riley scan.mjs --since 45',
+    'profiles.mjs run riley check-liveness.mjs --api-only --file <pending>',
     'profiles.mjs run riley prune-pipeline.mjs --location --max-age 14 --quiet',
     'profiles.mjs run riley enrich-jd.mjs --skip linkedin.com',
     `build-artifact.mjs --root ${layer()}`,
@@ -61,6 +62,36 @@ test('alert: full chain, owner then layers then hub, calendar, the owner mail, t
     TAIL,
   ]);
   assert.deepEqual(rows, ['profile riley: ok', 'run: ok']);
+});
+
+test('alert: a layer gets a liveness pass of its own pending URLs, without LinkedIn, and only a timeout is logged', t => {
+  const root = setup(t);
+  const pipe = join(root, 'profiles', 'riley', 'data', 'pipeline.md');
+  writeFileSync(pipe, '## Pending\n- [ ] https://jobs.example.test/1 | Acme | Designer\n- [ ] https://www.linkedin.com/jobs/view/2 | Beta | Engineer\n');
+  let listed = null, opts = null;
+  const calls = [];
+  const exec = (argv, o) => {
+    calls.push(argv.join(' '));
+    if (argv.includes('check-liveness.mjs')) {
+      listed = readFileSync(argv.at(-1), 'utf-8');
+      opts = o;
+      return 124;
+    }
+    return 0;
+  };
+  const { log, rows } = fakeLog();
+  assert.equal(alert({ exec, log, root }), 0);
+  assert.equal(listed, 'https://jobs.example.test/1\n');
+  assert.ok(opts?.timeout > 0);
+  assert.ok(!existsSync(calls.find(c => c.includes('check-liveness')).split(' ').at(-1)), 'the temp list is removed');
+  assert.ok(rows.some(r => /^profile riley liveness: FAILED - stalled/.test(r)));
+  assert.ok(rows.includes('profile riley: ok'), 'a stalled liveness pass does not cost the layer its mail');
+
+  // A layer with nothing pending skips the pass.
+  writeFileSync(pipe, '## Pending\n- [ ] https://www.linkedin.com/jobs/view/2 | Beta | Engineer\n');
+  const quiet = fakeExec();
+  alert({ exec: quiet.exec, log: fakeLog().log, root });
+  assert.ok(!quiet.calls.some(c => c.includes('check-liveness')));
 });
 
 test('alert: a failed apply-prep is logged and the run still succeeds; a failed owner mail never reaches it', t => {
