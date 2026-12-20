@@ -554,6 +554,13 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
     ? pass('the digest warns about a match the age-out drops within the window, not a shortlisted or low one')
     : fail(`expiringSoon picked ${JSON.stringify(soon.map((r) => [r.u, r.left]))}`);
 
+  const order = expiringSoon([row('https://x.test/5', 90), row('https://x.test/6', 40), row('https://x.test/7', 70)],
+    new Map([[normalizeUrlForDedup('https://x.test/5'), '2026-12-03'], [normalizeUrlForDedup('https://x.test/6'), '2026-12-01'], [normalizeUrlForDedup('https://x.test/7'), '2026-12-01']]),
+    '2026-12-15', { maxAge: 14, warn: 3 });
+  order.map((r) => `${r.left}:${r.cb}`).join(' ') === '0:70 0:40 2:90'
+    ? pass('leaving rows sort by days left, then match')
+    : fail(`leaving order: ${order.map((r) => `${r.left}:${r.cb}`).join(' ')}`);
+
   const pipelineText = '## Pending\n- [ ] https://x.test/9 | Acme | Staff Designer | Remote | posted: 2026-11-01\n';
   const lines = prunedLogLines(pipelineText, [{ url: 'https://x.test/9', kind: 'aged', reason: 'aged out (found 2026-11-01, 44 days > 14)' }], '2026-12-15T15:00:00.000Z');
   const log = [PRUNED_LOG_HEADER, 'old\taged\thttps://x.test/0\tOld\tRole\tr', ...lines].join('\n');
@@ -564,7 +571,8 @@ c.test('Strong C and C++.') && c.test('embedded C.') && !c.test('C-suite access'
 
   const body = composeBody({ fresh: [], upgraded: [], cfg: DEFAULTS, date: '2026-12-15', model: { rows: [], expired: { count: 0 } }, expiring: soon, pruned: since });
   /Leaves your inbox within 3 days — 1/.test(body) && /Left your inbox since the last alert — 1/.test(body) && body.includes('Staff Designer')
-    ? pass('the mail shows both age-out sections')
+    && /Where \/ days left/.test(body) && /1d left/.test(body)
+    ? pass('the mail shows both age-out sections, and leaving rows show days left')
     : fail('age-out sections missing from the mail');
 }
 

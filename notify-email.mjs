@@ -226,11 +226,12 @@ function rowsTable(rows, max, focus = null, moreHref = '') {
   <td style="${cell};font-weight:700;font-size:17px;color:${BAND_COLOR[r.cbBand] || '#4a6068'};white-space:nowrap">${r.cb}</td>
   <td style="${cell}"><a href="${esc(focus ? focus(r.u) : r.u)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(r.c)}</a><br>
     <span style="color:#12242c">${esc(r.t)}</span>${r.copies ? ` <span style="color:#5e7278;font-size:12.5px">· ${r.copies + 1} listings</span>` : ''}${focus ? ` <a href="${esc(r.u)}" style="color:#5e7278;font-size:12.5px">posting</a>` : ''}</td>
-  <td style="${cell};color:#5e7278;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${r.age === null ? 'no date' : r.age + 'd'}</td>
+  <td style="${cell};color:#5e7278;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${
+    r.left !== undefined ? `<b style="color:#a04f2a">${r.left}d left</b>` : r.age === null ? 'no date' : r.age + 'd'}</td>
 </tr>`).join('');
   const more = rows.length > shown.length ? moreLine(rows.length - shown.length, 'in your pipeline', moreHref, cell, 3) : '';
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px">
-<tr><th style="${head}">Match</th><th style="${head}">Company &amp; role</th><th style="${head}">Where / age</th></tr>
+<tr><th style="${head}">Match</th><th style="${head}">Company &amp; role</th><th style="${head}">${shown[0]?.left !== undefined ? 'Where / days left' : 'Where / age'}</th></tr>
 ${body}${more}</table>`;
 }
 
@@ -503,7 +504,7 @@ export function composeBody({ fresh, upgraded, model, cfg, date, due = [], week 
   }
   if (expiring.length) {
     out.push(h(`Leaves your inbox within ${cfg.expiring_warn_days} days — ${expiring.length}`));
-    out.push(`<p style="margin:0 0 6px;font-size:13px;color:#5e7278">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Shortlist or score one to keep it.</p>`);
+    out.push(`<p style="margin:0 0 6px;font-size:13px;color:#5e7278">Not shortlisted, so the ${cfg.inbox_max_age_days}-day age-out drops them. Days left counts from the day each was first found; 0 is its last day. Shortlist or score one to keep it.</p>`);
     out.push(rowsTable(expiring, cfg.max_rows, focus, inbox));
     if (inbox) out.push(`<p style="margin:10px 0 0;font-size:13.5px">${link(inbox, 'Shortlist or score them in the inbox')}</p>`);
   }
@@ -667,7 +668,7 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
       if (existsSync(pipe)) for (const url of shieldedUrls(readFileSync(pipe, 'utf-8'), readFitTargets(getProfilePath(root)))) keep.add(url);
       expiring = foldReposts(expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {
         maxAge: config.inbox_max_age_days, warn: config.expiring_warn_days, min: config.min_match, keep,
-      }));
+      })).sort((a, b) => a.left - b.left || b.cb - a.cb); // the fold keeps first-copy order; re-sort on its pick
     }
     const log = join(root, 'data/pruned-log.tsv');
     if (existsSync(log)) pruned = prunedSince(readFileSync(log, 'utf-8'), state.lastRun || '');
