@@ -212,7 +212,7 @@ linked.includes('href="http://127.0.0.1:3000/pipeline"') && linked.includes('hre
   try {
     run = composeRun({
       root, tailnet: '', cfg: { ...DEFAULTS, to: 'me@example.com', min_match: 0 },
-      model: { rows: [row({ u: u(1) }), row({ u: u(4), cb: 0, cbBand: 'blocked' })], expired: { count: 6 }, generated: '2026-12-19' },
+      model: { rows: [row({ u: u(1) }), row({ u: u(4), t: 'Platform Engineer', cb: 0, cbBand: 'blocked' })], expired: { count: 6 }, generated: '2026-12-19' },
       now: new Date('2026-12-19T15:12:00Z'),
     });
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -224,6 +224,40 @@ linked.includes('href="http://127.0.0.1:3000/pipeline"') && linked.includes('hre
     && /1 strong · 0 ordinary · 0 low · 1 blocked · 6 expired to date/.test(text) && !/retired to date/.test(text)
     ? pass('subject retired = Left your inbox, the header reconciles with the last alert, and the bands include blocked')
     : fail(`counts disagree: ${run.subject} / ${text.match(/career-ops · [^<]*/)?.[0]} / ${text.match(/\d+ premier[^<]*/)?.[0]}`);
+}
+
+// Reposts fold: one row per company and title, the employer's URL kept over an
+// aggregator's, and a repost of a role already mailed is not new.
+{
+  const { foldReposts } = await import('../notify-email.mjs');
+  const emp = row({ u: 'https://jobs.ashbyhq.com/temporal/1', c: 'Temporal Technologies', t: 'Staff Solutions Architect, Enterprise', cb: 40 });
+  const agg = row({ u: 'https://www.indeed.com/viewjob?jk=abc123', c: 'Temporal  Technologies', t: 'Staff Solutions Architect – Enterprise', cb: 44 });
+  const other = row({ u: 'https://x.test/other', c: 'Cisco', t: 'Product Designer, Wireless Networking' });
+  const blank = [row({ u: 'https://x.test/b1', c: '—', t: '—' }), row({ u: 'https://x.test/b2', c: '—', t: '—' })];
+  const folded = foldReposts([agg, other, emp, ...blank]);
+  folded.length === 4 && folded[0].u === emp.u && folded[0].copies === 1 && folded[1].copies === 0
+    ? pass('reposts fold onto the employer URL, and rows missing a company or title never fold')
+    : fail(`fold: ${JSON.stringify(folded.map((r) => [r.u, r.copies]))}`);
+
+  const twin = row({ u: 'https://x.test/cisco-2', c: 'Cisco', t: 'Product Designer, Wireless Networking' });
+  const root1 = mkdtempSync(join(tmpdir(), 'notify-fold-'));
+  const run = composeRun({
+    root: root1, tailnet: '', cfg: { ...DEFAULTS, to: 'me@example.com', min_match: 0 },
+    model: { rows: [emp, agg, other, twin], expired: { count: 0 }, generated: '2026-12-19' },
+    now: new Date('2026-12-19T15:12:00Z'),
+  });
+  rmSync(root1, { recursive: true, force: true });
+  // No state: nothing seen, so the fold alone decides. Then with the employer row already mailed:
+  const html = run.html.replace(/\s+/g, ' ');
+  const root2 = mkdtempSync(join(tmpdir(), 'notify-fold2-'));
+  mkdirSync(join(root2, 'data'));
+  writeFileSync(join(root2, 'data/alert-state.json'), JSON.stringify({ seen: [emp.u], strong: [], expired: 0, lastRun: null }));
+  const later = composeRun({ root: root2, tailnet: '', cfg: { ...DEFAULTS, to: 'me@example.com', min_match: 0 }, model: { rows: [emp, agg, other, twin], expired: { count: 0 } }, now: new Date('2026-12-19T15:12:00Z') });
+  rmSync(root2, { recursive: true, force: true });
+  run.counts.fresh === 2 && /New since the last alert — 2/.test(html) && (html.match(/· 2 listings/g) || []).length === 2
+    && later.counts.fresh === 1 && later.nextState.seen.includes(agg.u)
+    ? pass('the mail lists each role once with its listing count, and a repost of a mailed role is not new')
+    : fail(`fold in mail: fresh ${run.counts.fresh}/${later.counts.fresh}`);
 }
 
 {

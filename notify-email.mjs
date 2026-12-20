@@ -50,6 +50,7 @@ import { knownSkillsText } from './upskill.mjs';
 import { parseShortlist, readFirstSeen, readFitTargets, shieldedUrls } from './prune-pipeline.mjs';
 import { normalizeUrlForDedup } from './scan.mjs';
 import { tailnetHost } from './web/src/lib/tailnet-host.mjs';
+import { isAggregatorUrl } from './url-key.mjs';
 
 // The scheduled path (scripts/alert.cmd under Task Scheduler) runs with a
 // minimal environment and sources nothing, so without this the three GMAIL_*
@@ -163,6 +164,32 @@ export const RUN_SNAPSHOTS = 14;
 /** `href` with run=<id> added, so the dashboard knows which mail it came from. */
 export const withRun = (href, run) => (run ? `${href}${href.includes('?') ? '&' : '?'}run=${encodeURIComponent(run)}` : href);
 
+const foldText = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Company and title, normalised; a row missing either keys on its own URL, so blanks never fold together. */
+export function repostKey(r) {
+  const c = foldText(r.c), t = foldText(r.t);
+  return c && t ? `${c}|${t}` : r.u;
+}
+
+/**
+ * One row per company and title. The employer's URL beats an aggregator's
+ * (url-key.mjs isAggregatorUrl), then the higher match; `copies` counts the
+ * listings folded in. Order is first appearance, so a sorted input stays sorted
+ * by its first copy.
+ */
+export function foldReposts(rows) {
+  const rank = r => (isAggregatorUrl(r.u) ? 1 : 0) * 1000 - r.cb;
+  const by = new Map();
+  for (const r of rows) {
+    const k = repostKey(r);
+    const cur = by.get(k);
+    if (!cur) by.set(k, { ...r, copies: 0 });
+    else by.set(k, { ...(rank(r) < rank(cur) ? r : cur), copies: cur.copies + 1 });
+  }
+  return [...by.values()];
+}
+
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function subjectFor({ fresh, upgraded, retired, date }) {
@@ -198,7 +225,7 @@ function rowsTable(rows, max, focus = null, moreHref = '') {
   const body = shown.map(r => `<tr>
   <td style="${cell};font-weight:700;font-size:17px;color:${BAND_COLOR[r.cbBand] || '#4a6068'};white-space:nowrap">${r.cb}</td>
   <td style="${cell}"><a href="${esc(focus ? focus(r.u) : r.u)}" style="color:#0f6f6b;text-decoration:none;font-weight:600">${esc(r.c)}</a><br>
-    <span style="color:#12242c">${esc(r.t)}</span>${focus ? ` <a href="${esc(r.u)}" style="color:#5e7278;font-size:12.5px">posting</a>` : ''}</td>
+    <span style="color:#12242c">${esc(r.t)}</span>${r.copies ? ` <span style="color:#5e7278;font-size:12.5px">· ${r.copies + 1} listings</span>` : ''}${focus ? ` <a href="${esc(r.u)}" style="color:#5e7278;font-size:12.5px">posting</a>` : ''}</td>
   <td style="${cell};color:#5e7278;font-size:12.5px;white-space:nowrap">${esc(r.seg)}<br>${r.age === null ? 'no date' : r.age + 'd'}</td>
 </tr>`).join('');
   const more = rows.length > shown.length ? moreLine(rows.length - shown.length, 'in your pipeline', moreHref, cell, 3) : '';
@@ -588,7 +615,14 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   const state = loadState(root);
   // Local, not UTC: the 19:00 run is already tomorrow in UTC west of Greenwich.
   const date = localToday(now);
-  const { fresh, upgraded, nextSeen, nextStrong } = diffRows(m.rows, state, config);
+  const diff = diffRows(m.rows, state, config);
+  const { nextSeen, nextStrong } = diff;
+  // A repost of a role a mail already carried (same company and title, another
+  // URL, usually an aggregator's) is not news; it is still marked seen.
+  const seenBefore = new Set(state.seen);
+  const known = new Set(m.rows.filter(r => seenBefore.has(r.u)).map(repostKey));
+  const fresh = foldReposts(diff.fresh.filter(r => !known.has(repostKey(r))));
+  const upgraded = foldReposts(diff.upgraded);
   // Newly confirmed-expired postings. Only this wakes a quiet run; the subject's
   // "retired" is the Left-your-inbox count below, every reason included.
   const expiredNow = Math.max(0, m.expired.count - state.expired);
@@ -607,7 +641,7 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   }
   // The weekly table never un-quiets a run: it repeats what earlier runs already sent.
   const weekStart = weekStartOf(now);
-  const week = weekTop(m.rows, m.firstSeen || new Map(), weekStart, config.min_match);
+  const week = foldReposts(weekTop(m.rows, m.firstSeen || new Map(), weekStart, config.min_match));
   // Like the digest, optional: unreadable files must not cost the alert.
   let skills = null;
   try {
@@ -631,9 +665,9 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
       // Premier rows never age out (prune-pipeline's shield), so they are not about to leave.
       const pipe = join(root, 'data/pipeline.md');
       if (existsSync(pipe)) for (const url of shieldedUrls(readFileSync(pipe, 'utf-8'), readFitTargets(getProfilePath(root)))) keep.add(url);
-      expiring = expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {
+      expiring = foldReposts(expiringSoon(m.rows, readFirstSeen(join(root, 'data/scan-history.tsv')), date, {
         maxAge: config.inbox_max_age_days, warn: config.expiring_warn_days, min: config.min_match, keep,
-      });
+      }));
     }
     const log = join(root, 'data/pruned-log.tsv');
     if (existsSync(log)) pruned = prunedSince(readFileSync(log, 'utf-8'), state.lastRun || '');
