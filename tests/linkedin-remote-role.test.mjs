@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE, ROOT, rmSync } from './helpers.mjs';
-import { isRemoteRole } from '../enrich-jd.mjs';
+import { isRemoteRole } from '../providers/_country.mjs';
 
 test('only a statement about the position counts as remote', () => {
   for (const yes of [
@@ -18,7 +18,7 @@ test('only a statement about the position counts as remote', () => {
   ]) assert.equal(isRemoteRole(yes), true, yes);
   for (const no of [
     'whether they are working on-site, in a hybrid model, or fully remotely',
-    'This is a remote-friendly team', 'This role is remote or hybrid', 'This role is not remote',
+    'This is a remote-friendly team', 'This role is remote or hybrid', 'This role is remote two days a week', 'The role is remote up to 40%', 'This role is not remote',
     'We support remote work where it fits', 'This is a hybrid role', '',
   ]) assert.equal(isRemoteRole(no), false, no);
 });

@@ -38,6 +38,7 @@ import { LIVENESS_CONTEXT_OPTIONS } from './liveness-browser.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { fetchJdViaKnownApi } from './browser-extract.mjs';
 import { htmlToText } from './providers/_html-to-text.mjs';
+import { isRemoteRole } from './providers/_country.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { flagValue, hasFlag, safeIntFlag, validateFlags } from './lib/cli-flags.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
@@ -60,6 +61,12 @@ export const FACT_COLUMNS = [
 ];
 
 const hash = url => createHash('sha1').update(url).digest('hex');
+
+/** The description already read for a posting, or '' when there is none. */
+export function cachedJd(url) {
+  const file = join(CACHE, `${hash(url)}.txt`);
+  return existsSync(file) ? readFileSync(file, 'utf-8') : '';
+}
 
 // ---------------------------------------------------------------- extraction
 
@@ -349,15 +356,6 @@ export function remoteIn(text) {
 
 /** The location recorded for a LinkedIn posting whose description says the job is remote. */
 export const REMOTE_ROLE = 'Remote - US';
-
-/**
- * Whether the text says this position is itself remote ("This is a remote
- * position"). Stricter than remoteIn, which also reads "remote-friendly" and a
- * company's general line about people working "fully remotely".
- */
-export function isRemoteRole(text) {
-  return /\b(?:this\s+is\s+an?|(?:this|the)\s+(?:role|position|job|opportunity)\s+is(?:\s+an?)?)\s+(?:(?:fully|100%|completely|entirely)\s+)?remote\b(?!\s*[-\u2013]?\s*(?:friendly|first|eligible|optional|or\b))/i.test(String(text || '').replace(/\s+/g, ' '));
-}
 
 /**
  * The largest travel share a description states, in percent. A sentence that
