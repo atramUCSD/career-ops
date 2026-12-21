@@ -35,6 +35,17 @@ const board = [
     : fail(`errored fetch read as ${v.result} (${v.code}) — a failed fetch is not proof of removal`);
 }
 
+// A board read only in part (Teamtailor and Rippling page, and mark a page
+// that failed) proves presence but not absence.
+{
+  const partial = Object.assign([...board], { truncated: { reason: 'fetch-error' } });
+  const absent = classifyFullListAbsence({ fetchSucceeded: true, jobs: partial, targetUrl: 'https://acme.pinpointhq.com/en/postings/99999', provider: 'teamtailor' });
+  const present = classifyFullListAbsence({ fetchSucceeded: true, jobs: partial, targetUrl: 'https://acme.pinpointhq.com/en/postings/12345', provider: 'teamtailor' });
+  absent.result === 'uncertain' && absent.code === 'full_list_truncated' && present.result === 'active'
+    ? pass('a partly read board: absence is uncertain, presence is still active')
+    : fail(`partly read board: absent=${absent.result}/${absent.code}, present=${present.result}`);
+}
+
 // A "successful" fetch whose payload is not a job list is not a full list either.
 {
   const v = classifyFullListAbsence({

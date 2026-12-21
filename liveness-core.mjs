@@ -2,6 +2,7 @@ import { resolveColumns, parseTrackerRow, linkedReportNumbers, reportUrlForNumbe
 import { parseScanHistoryLine, scanHistoryDataLines } from './lib/scan-history-columns.mjs';
 import { sectionKind } from './lib/pipeline-sections.mjs';
 import { applyInboxSkip, postingUrl } from './lib/inbox-skip.mjs';
+import { boardTruncation } from './lib/board-truncation.mjs';
 
 // Portals write closure banners with typographic punctuation and accents:
 // WTTJ renders "Cette offre n’est plus disponible." with U+2019, not ASCII "'".
@@ -733,6 +734,11 @@ export function classifyFullListAbsence({ fetchSucceeded = false, jobs, targetUr
     if ((target && listed && (listed === target || target.startsWith(listed + '/'))) || (idRe && idRe.test(jobUrl))) {
       return { result: 'active', code: 'full_list_present', reason: `posting is listed on the ${provider} board (live)` };
     }
+  }
+  // A board read only in part (a page that failed, a page cap) proves presence,
+  // not absence: the posting may be on a page that never arrived.
+  if (boardTruncation(jobs)) {
+    return { result: 'uncertain', code: 'full_list_truncated', reason: `${provider} board was read only in part — absence unproven` };
   }
   return { result: 'expired', code: 'full_list_absent', reason: `full-list-absence rule: missing from a successful full ${provider} board fetch (${jobs.length} jobs listed)` };
 }

@@ -2089,7 +2089,7 @@ export async function checkLivenessViaFullList(url) {
       fetchSucceeded = false;
     }
     const verdict = classifyFullListAbsence({ fetchSucceeded, jobs, targetUrl: url, provider: provider.id });
-    return verdict.code === 'full_list_fetch_failed' || verdict.code === 'full_list_empty' ? null : verdict;
+    return ['full_list_fetch_failed', 'full_list_empty', 'full_list_truncated'].includes(verdict.code) ? null : verdict;
   }
   return null;
 }
