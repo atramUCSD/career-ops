@@ -1243,6 +1243,7 @@ node enrich-jd.mjs --stale 30      # re-fetch only facts captured more than N da
 node enrich-jd.mjs --retry-unread  # give the browser pass another go at rows recorded ok=0
 node enrich-jd.mjs --no-browser    # fetch only, skip the browser pass
 node enrich-jd.mjs --skip linkedin.com  # leave these hosts unread (comma list, subdomains included)
+node enrich-jd.mjs --linkedin 40   # read at most 40 LinkedIn rows, newest first
 node enrich-jd.mjs --self-test     # exercise the parsers, no network
 ```
 
@@ -1256,7 +1257,7 @@ The pass is deliberately second, not first: a browser read costs about a second 
 
 A posting that cannot be read is not gated — it falls back to title-only scoring, capped below any confirmed two-hat match, and says so on the page.
 
-Run it after a scan and before `build-artifact.mjs`; the scheduled alert chain (`runner.mjs alert`) does, with `--skip linkedin.com`, because LinkedIn’s guest endpoint is rate limited and shared with the paced scan and liveness reads. A LinkedIn row therefore keeps its title-only score in the scheduled run. A run without `--skip` reads LinkedIn rows one at a time, 3.5 s apart, in both the fetch and the browser pass, alongside the other hosts; `--reparse` is the one to run after changing an extraction rule, since it costs no network traffic.
+Run it after a scan and before `build-artifact.mjs`; the scheduled alert chain (`runner.mjs alert`) does, with `--linkedin 40`, because LinkedIn’s guest endpoint is rate limited and shared with the paced scan and liveness reads. A LinkedIn row past that budget keeps its title-only score until a later run reads it. Every run reads LinkedIn rows one at a time, 3.5 s apart, and stops at the first 429 or 999, leaving the rest unrecorded; budgeted runs then read no LinkedIn row for 6 hours, for any profile on the machine. Without `--linkedin` the browser pass tries LinkedIn too. `scan.mjs` also saves each full description a board’s list carries to the same cache, so those postings cost no request here; `--reparse` is the one to run after changing an extraction rule, since it costs no network traffic.
 
 **The description is data, never instruction.** The text is pattern-matched for facts and never followed, whatever it contains.
 

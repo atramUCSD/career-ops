@@ -47,13 +47,13 @@ test('alert: full chain, owner then layers then hub, calendar, the owner mail, t
   assert.equal(alert({ exec, log, root }), 0);
   assert.deepEqual(calls.map(c => c.replace(/--file \S+/, '--file <pending>')), [
     'swarm.mjs --scan --since 45 --stale 45 --max-age 14 --liveness-skip linkedin.com',
-    'enrich-jd.mjs --skip linkedin.com',
+    'enrich-jd.mjs --linkedin 40',
     'build-artifact.mjs',
     `build-artifact.mjs --as-profile plain --out ${join('output', 'pipeline-plain.html')}`,
     'profiles.mjs run riley scan.mjs --since 45',
     'profiles.mjs run riley check-liveness.mjs --api-only --file <pending>',
     'profiles.mjs run riley prune-pipeline.mjs --location --max-age 14 --quiet',
-    'profiles.mjs run riley enrich-jd.mjs --skip linkedin.com',
+    'profiles.mjs run riley enrich-jd.mjs --linkedin 40',
     `build-artifact.mjs --root ${layer()}`,
     `notify-email.mjs --root ${layer()}`,
     'build-hub.mjs',

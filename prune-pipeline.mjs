@@ -55,7 +55,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 import { fitTargetsFromProfile, scorePosting } from './lib/inbox-rank.mjs';
-import { cachedJd } from './enrich-jd.mjs';
+import { cachedJd } from './lib/jd-cache.mjs';
 import { getProfilePath } from './path-resolver.mjs';
 import { parseInbox } from './web/src/lib/pipeline-table.mjs';
 import { fitBand } from './web/src/lib/inbox-bands.mjs';

@@ -65,6 +65,7 @@ import { formatHttpCacheWindow, httpCacheStats, resolveHttpCacheTtlMs, withHttpC
 import { buildTrustValidator } from './providers/_trust-validator.mjs';
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { normalizeWorkplaceType } from './providers/_workplace-type.mjs';
+import { seedJdCache } from './lib/jd-cache.mjs';
 import { openProviderIdCache, PROVIDER_ID_CACHE_DIR } from './provider-id-cache.mjs';
 import { mergeProviderPlugins } from './plugins/_engine.mjs';
 import { classifyFetchError } from './verify-portals.mjs';
@@ -6969,6 +6970,13 @@ async function main() {
   if (!dryRun && verifiedOffers.length > 0) {
     pipelined = await appendToPipeline(verifiedOffers);
     await appendToScanHistory(verifiedOffers, date);
+    // Most boards' lists carry the whole description; keeping it saves enrich-jd a
+    // request per posting. The rows are written, so a full disk here only warns.
+    try {
+      seedJdCache(verifiedOffers);
+    } catch (err) {
+      console.warn(`⚠️  descriptions not cached: ${err.message}`);
+    }
   }
   // Map offers --verify could not decide: checked again on the next scans
   // (lib/career-ops-index.mjs INDEX_RECHECK_FILE), as a portal's would be.
