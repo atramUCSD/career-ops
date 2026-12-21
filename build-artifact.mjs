@@ -29,6 +29,7 @@ import { parsePendingRows, classifyRows } from './swarm.mjs';
 import { loadLanes, LANES_PATH } from './lanes.mjs';
 import { matchedTitleKeywords, buildTitleFilter } from './scan.mjs';
 import { buildScorer, calibrate, segmentsOf, segmentFor, SIGNALS, BANDS } from './callback-score.mjs';
+import { REMOTE_ROLE } from './enrich-jd.mjs';
 import { profileDir } from './profiles.mjs';
 import { buildChannelTrust } from './channel-trust.mjs';
 import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
@@ -415,7 +416,9 @@ export function buildModel({ root = ROOT, now = new Date(), profileRoot = null, 
     const h = history.byUrl.get(r.url);
     // Some boards publish the location only on the rendered page, so the
     // browser pass in enrich-jd writes it back. The pipeline row still wins.
-    const location = r.location || jdFacts.get(r.url)?.location || '';
+    // Except on a LinkedIn copy of a remote job: its city is one of many.
+    const read = jdFacts.get(r.url)?.location || '';
+    const location = read === REMOTE_ROLE ? read : r.location || read;
     // The pipeline row wins; scan-history backfills the 20% with no posted date.
     const posted = r.posted || h?.posted?.slice(0, 10) || null;
     // Age runs from the earlier of the posted date and the scanner's first

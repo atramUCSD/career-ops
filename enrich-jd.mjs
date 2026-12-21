@@ -354,6 +354,18 @@ export function remoteIn(text) {
   return '';
 }
 
+/** The location recorded for a LinkedIn posting whose description says the job is remote. */
+export const REMOTE_ROLE = 'Remote - US';
+
+/**
+ * Whether the text says this position is itself remote ("This is a remote
+ * position"). Stricter than remoteIn, which also reads "remote-friendly" and a
+ * company's general line about people working "fully remotely".
+ */
+export function isRemoteRole(text) {
+  return /\b(?:this\s+is\s+an?|(?:this|the)\s+(?:role|position|job|opportunity)\s+is(?:\s+an?)?)\s+(?:(?:fully|100%|completely|entirely)\s+)?remote\b(?!\s*[-\u2013]?\s*(?:friendly|first|eligible|optional|or\b))/i.test(String(text || '').replace(/\s+/g, ' '));
+}
+
 /**
  * The largest travel share a description states, in percent. A sentence that
  * says "no travel" reads 0 and "minimal travel" with no number reads 10; a
@@ -676,8 +688,9 @@ async function main() {
       // A reparse is not a fetch, so it keeps the staleness clock where it was.
       fetched: (reparse && facts.get(r.url)?.fetched) || today,
       // Only ever set by the browser pass — the fetch path never sees a
-      // rendered page. The pipeline row's own location still wins downstream.
-      location: location || facts.get(r.url)?.location || '',
+      // rendered page. The pipeline row's own location still wins downstream,
+      // except over REMOTE_ROLE: LinkedIn posts a remote job once per city.
+      location: location || (skipsHost(r.url, ['linkedin.com']) && isRemoteRole(text) ? REMOTE_ROLE : '') || facts.get(r.url)?.location || '',
     });
   };
 
