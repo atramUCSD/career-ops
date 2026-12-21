@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import * as yaml from "js-yaml";
-import { careerOpsRoot, rootScript } from "@/lib/career-ops";
+import { rootScript, userRoot } from "@/lib/career-ops";
 import { resolveCli } from "@/lib/clis";
 import { runCoreCli, runSetStatus } from "@/lib/core-cli";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
@@ -100,7 +100,7 @@ export function writeAtomicBatch(
   }
 }
 
-function kitsDir() { return path.join(careerOpsRoot(), "data", "application-kits"); }
+function kitsDir() { return path.join(userRoot(), "data", "application-kits"); }
 
 export function readKits() {
   const dir = kitsDir();
@@ -160,7 +160,7 @@ function readTrackerRows(root: string): TrackerRow[] {
 }
 
 export function loadProfileData() {
-  const profilePath = getProfilePath(careerOpsRoot());
+  const profilePath = getProfilePath(userRoot());
   try {
     if (!fs.existsSync(profilePath)) return {};
     const content = fs.readFileSync(profilePath, "utf8");
@@ -197,7 +197,7 @@ export function applicationDate(appliedAt: unknown) {
 }
 
 export async function syncKitToTracker(kit: any, kitFile?: string) {
-  const root = careerOpsRoot();
+  const root = userRoot();
   const today = applicationDate(kit.appliedAt);
   const company = trackerCell(kit.company || "Company");
   const role = trackerCell(kit.role || "Role");
@@ -453,7 +453,7 @@ export async function POST(req: Request) {
   if (jobDescription.length + formQuestions.length > MAX_INPUT) return Response.json({ error: "The pasted content is too large." }, { status: 413 });
   const resolved = resolveCli(cliId);
   if (!resolved) return Response.json({ error: "Choose an installed AI CLI in Config first." }, { status: 400 });
-  const root = careerOpsRoot();
+  const root = userRoot();
   const missingSource = missingKitSource(root);
   if (missingSource) return Response.json({ error: missingSource }, { status: 400 });
   const cvPath = path.join(root, "cv.md");

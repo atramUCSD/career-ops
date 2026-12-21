@@ -166,7 +166,7 @@ export async function POST(req: Request) {
   // plain PDF or HTML capture reference keeps its existing path: it is the run
   // input, and the worker reads that file itself, as before. Any other `local:`
   // input is refused before a worker or a tracker guard exists.
-  const localJd = kind === "evaluate" && isLocalInput(input) && !isWorkerReadLocalCapture(input) ? readLocalJd(careerOpsRoot(), input) : null;
+  const localJd = kind === "evaluate" && isLocalInput(input) && !isWorkerReadLocalCapture(input) ? readLocalJd(userRoot(), input) : null;
   if (localJd && !localJd.ok) {
     return Response.json({ error: localJd.error }, { status: 400 });
   }

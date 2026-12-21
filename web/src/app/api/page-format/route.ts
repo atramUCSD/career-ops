@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as yaml from "js-yaml";
 import { loadYaml } from "@/lib/core/yaml-document.mjs";
-import { careerOpsRoot } from "@/lib/career-ops";
+import { userRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { normalizeChosenPageFormat, readPageFormatSetting } from "@/lib/core/page-format.mjs";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -28,7 +28,7 @@ export async function GET() {
   const codeRoot = resolveCodeRoot(process.cwd(), process.env);
   // `auto` is the profile's own stance, not a size: it is reported as such so the
   // control can show it instead of presenting it as no preference.
-  const { setting } = await readPageFormatSetting(codeRoot, getProfilePath(careerOpsRoot()));
+  const { setting } = await readPageFormatSetting(codeRoot, getProfilePath(userRoot()));
   return Response.json({
     formats: [...PAGE_FORMATS],
     default: DEFAULT_PAGE_FORMAT,
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     }
   }
 
-  const root = careerOpsRoot();
+  const root = userRoot();
   const file = getProfilePath(root);
   let base: Record<string, unknown> = {};
   let source = "";

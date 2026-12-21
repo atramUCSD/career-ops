@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { careerOpsRoot, rootScript } from "@/lib/career-ops";
+import { rootScript, userRoot } from "@/lib/career-ops";
 import { runSetStatus } from "@/lib/core-cli";
 import { canonicalizeStatus } from "@/lib/core/states";
 import { readTrackerFile } from "@/lib/core/tracker-files.mjs";
@@ -94,7 +94,7 @@ export async function POST(req: Request) {
 }
 
 async function expectedTrackerIdentity(row: string, report: string): Promise<string | null> {
-  const content = readTrackerFile(careerOpsRoot());
+  const content = readTrackerFile(userRoot());
   if (content === null) return null;
   // Match the exact displayed Report cell in the same parser the core writer
   // uses. Its row hash then guards against changes before the writer locks.
