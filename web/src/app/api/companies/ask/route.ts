@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { cliSubstitutionNotice, cliUnavailableError, resolveCliOrFallback } from "@/lib/clis";
-import { careerOpsRoot, profilePreamble, spawnEnv } from "@/lib/career-ops";
+import { profilePreamble, spawnEnv } from "@/lib/career-ops";
 import { CAPS } from "@/lib/worker-capabilities.mjs";
 import { scopeFrom } from "@/lib/claude-invocation.mjs";
 import { fencingReport } from "@/lib/cli-fencing.mjs";
@@ -81,15 +81,17 @@ export async function POST(req: Request) {
     );
   }
 
+  // Every CLI gets an empty temporary cwd, never the data root: this worker reads
+  // stranger-written text, and a cwd at the data root put cv.md, the profile and the
+  // reports in reach of its Read tool.
   let childCwd: string;
-  if (isCodex) {
-    try {
-      childCwd = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-codex-"));
-    } catch {
-      return Response.json({ code: "CODEX_TEMP_DIR_FAILED", error: "Ask could not create an isolated Codex workspace." }, { status: 400 });
-    }
-  } else {
-    childCwd = careerOpsRoot();
+  try {
+    childCwd = fs.mkdtempSync(path.join(os.tmpdir(), isCodex ? "career-ops-codex-" : "career-ops-worker-"));
+  } catch {
+    return Response.json(
+      { code: isCodex ? "CODEX_TEMP_DIR_FAILED" : "TEMP_DIR_FAILED", error: "Ask could not create an isolated workspace." },
+      { status: 400 },
+    );
   }
   const codexResultFile = isCodex ? path.join(childCwd, "final-response.txt") : undefined;
 
@@ -115,7 +117,6 @@ export async function POST(req: Request) {
       : spec.args(p);
 
   const cleanupChildCwd = () => {
-    if (!isCodex) return;
     try {
       fs.rmSync(childCwd, { recursive: true, force: true });
     } catch {
