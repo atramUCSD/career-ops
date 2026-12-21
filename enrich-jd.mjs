@@ -172,7 +172,9 @@ const NO_CLEARANCE = new RegExp([
 const OBTAIN = String.raw`\b(?:ability|able|eligible|eligibility|willing|willingness)\s+to\s+(?:obtain|attain|acquire)\b`;
 // The phrase governs the level that follows it in the same clause, unless the
 // clause turns to one that must already be held ("..., with an active TS/SCI").
-const OBTAIN_BEFORE = new RegExp(String.raw`${OBTAIN}(?![^;\n]*\b(?:active|current|currently)\b)[^;\n.]*$`, 'i');
+// "Obtain and maintain an active ..." is the common sponsor wording: there the
+// active belongs to what is obtained, so it is consumed before the check.
+const OBTAIN_BEFORE = new RegExp(String.raw`${OBTAIN}(?:\s+(?:and|&)\s+maintain)?(?:\s+(?:an?|the))?(?:\s+(?:active|current))?(?![^;\n]*\b(?:active|current|currently)\b)[^;\n.]*$`, 'i');
 // "TS/SCI obtainable", or "Top Secret clearance, or the ability to obtain one".
 // The object matters: "TS/SCI (or willingness to obtain a CI poly)" still wants
 // the TS/SCI held.
@@ -194,7 +196,9 @@ export function clearanceIn(text) {
     // "Must Be Able to Obtain:" with its value on the next line.
     .replace(/\bu\.\s?s\.(?:\s?a\.)?/gi, 'US').replace(/:\s*\n\s*/g, ': ')
     .replace(NO_CLEARANCE, ' ');
-  const TS = /\bts\s*\/\s*sci\b|top[- ]secret|\bsci\b(?!ence)|polygraph|\bpoly\b|special program access|\bsap\/par\b|\bpar\b access/gi;
+  // A bare "sci" or "poly" is too common ("Comp Sci", "Cal Poly", "poly etch"):
+  // each counts only next to a clearance word.
+  const TS = /\bts[\s\/-]+sci\b|top[- ]secret|\bsci\s+(?:eligib\w*|access|clearance|indoc\w*)|polygraph|\b(?:ci|fs|full[- ]scope|lifestyle|counter-?intelligence)\s+poly\b|\b(?:sci|clearance|secret)\s*(?:with|w\/?|\+|&|and)\s*(?:an?\s+)?(?:(?:ci|fs|full[- ]scope)\s+)?poly\b|special program access|\bsap\/par\b|\bpar\b access/gi;
   const named = [...t.matchAll(TS)];
   const obtainable = x => OBTAIN_BEFORE.test(t.slice(Math.max(0, x.index - 160), x.index))
     || OBTAIN_AFTER.test(t.slice(x.index + x[0].length, x.index + x[0].length + 90));
