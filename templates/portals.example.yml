@@ -461,8 +461,11 @@
 # This applies to every source, including an employer's own ATS board.
 # An old posting date does not prove a role is closed: evergreen roles may
 # remain open for months. Increase the window or disable this filter to include
-# them, then verify the specific posting before applying. There is currently
-# no per-source exemption; disabling this filter affects all sources.
+# them, then verify the specific posting before applying; both affect all sources.
+# For one tracked_companies / job_boards entry whose date is when the req was
+# opened, not when it was posted, set `ignore_posted_date: true` on that entry:
+# its postings count as undated, for --since and prune --stale too, and each
+# keeps the date in a note.
 #
 # max_posting_age_days: 45
 #
