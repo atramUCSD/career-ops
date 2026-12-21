@@ -88,8 +88,8 @@ test('days: each scheduled run mails only what changed since the last one', t =>
   };
 
   const day0 = run(new Date('2026-10-30T15:00:00Z'));
-  // Beta, Iota and Theta are unread, so the scorer caps them below strong.
-  assert.deepEqual(day0.fresh, ['Acme Data']);
+  // Beta and Iota are unread; the 62 title-only cap (2026-12-21) still lets them mail.
+  assert.deepEqual(day0.fresh, ['Acme Data', 'Beta Analytics', 'Iota Retail']);
   assert.deepEqual(day0.upgraded, []);
 
   // Three days later: one new posting, one taken down, and Kappa's posting
@@ -102,7 +102,7 @@ test('days: each scheduled run mails only what changed since the last one', t =>
   writeFileSync(facts, readFileSync(facts, 'utf-8').replace(/(kappa\/10\t1\t)10\t/, '$14\t'));
 
   const day3 = run(new Date('2026-11-02T15:00:00Z'));
-  assert.deepEqual(day3.fresh, [], 'Acme was mailed on day 0, and Lambda is unread so it stays capped below strong');
+  assert.deepEqual(day3.fresh, ['Lambda Cloud'], 'Acme was mailed on day 0; Lambda is new, and unread still clears strong under the 62 cap');
   assert.deepEqual(day3.upgraded, ['Kappa Logistics'], 'seen while gated, now in a top band');
   assert.equal(day3.quiet, false);
 

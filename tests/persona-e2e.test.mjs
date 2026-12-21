@@ -68,9 +68,9 @@ test('page: nothing on it describes another person’s targeting', () => {
 test('mail: the first run reports every ungated row over the floor', () => {
   const cfg = loadConfig(root);
   const { fresh } = diffRows(model.rows, { seen: [], strong: [] }, cfg);
-  // Beta, Iota and Theta have no description read, so the scorer caps them
-  // below strong and they wait for enrich-jd instead of being mailed on title alone.
-  assert.deepEqual(fresh.map(r => r.c).sort(), ['Acme Data']);
+  // Beta and Iota have no description read. The title-only cap is 62 since
+  // 2026-12-21, above strong, so their titles alone are enough to mail them.
+  assert.deepEqual(fresh.map(r => r.c).sort(), ['Acme Data', 'Beta Analytics', 'Iota Retail']);
 });
 
 test('calendar: the stricter bar, the profile’s own zone, and no LinkedIn', () => {
