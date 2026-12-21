@@ -79,6 +79,13 @@ const stripHtml = html => htmlToText(html, { cap: Infinity });
 // qualified: a bare "workshop" is a design-facilitation word in UX postings.
 const FOUNDRY_BUILD = /\bosdk\b|ontology sdk|pipeline builder|workshop (?:app|application|module|widget)s?|(?:palantir|foundry) workshop|\bontology (?:objects?|model(?:ing)?|design)\b/i;
 
+// ServiceNow and BMC Helix name the build work in product words too. The words
+// count only in a text that names the platform: CSM is a customer success
+// manager in most postings, and "self-service portal" and "innovation studio"
+// are ordinary English.
+const SERVICENOW_BUILD = /^(?=[\s\S]*\bservice ?now\b)[\s\S]*?\b(?:service portal|ui builder|(?:next|now) experience|glide\w*|flow designer|app engine|itsm|csm|hrsd|servicenow (?:developer|csa|cad)|certified (?:system administrator|application developer))\b/i;
+const HELIX_BUILD = /\bbmc helix\b|\bhelix itsm\b|^(?=[\s\S]*\bhelix\b)[\s\S]*?\binnovation studio\b/i;
+
 export const HATS = {
   designer: [
     /user research/i, /wireframe/i, /prototyp/i, /\bfigma\b/i, /usability/i,
@@ -90,7 +97,7 @@ export const HATS = {
     /\brest\b|graphql|\bapi\b/i, /code review/i, /component library/i,
     /\bnode\.?js\b/i, /\bpython\b/i, /\bgit\b|version control/i,
     /front[- ]?end|full[- ]?stack/i, /ship (?:code|features)|write code|software development/i,
-    FOUNDRY_BUILD,
+    FOUNDRY_BUILD, SERVICENOW_BUILD, HELIX_BUILD,
   ],
   ai_advocate: [
     /\bllm\b|large language model/i, /gen(?:erative )?ai\b/i, /forward[- ]deployed/i,
@@ -104,8 +111,9 @@ export const HATS = {
 // A hat fires on two distinct signal terms. The developer class needs one more
 // rule: 'API' and 'Python' appear in every analytics req ever written, so two
 // of those alone is not a building job. At least one term has to name the
-// craft itself (a framework, the front end, shipping code, a Foundry build tool).
-const DEVELOPER_CORE = new RegExp(String.raw`\breact\b|typescript|javascript|\bhtml\b|\bcss\b|component library|\bnode\.?js\b|front[- ]?end|full[- ]?stack|code review|ship (?:code|features)|write code|` + FOUNDRY_BUILD.source, 'i');
+// craft itself (a framework, the front end, shipping code, a Foundry, ServiceNow
+// or Helix build tool).
+const DEVELOPER_CORE = new RegExp(String.raw`\breact\b|typescript|javascript|\bhtml\b|\bcss\b|component library|\bnode\.?js\b|front[- ]?end|full[- ]?stack|code review|ship (?:code|features)|write code|` + [FOUNDRY_BUILD, SERVICENOW_BUILD, HELIX_BUILD].map(re => re.source).join('|'), 'i');
 
 export function hatsIn(text) {
   const out = [];
@@ -122,6 +130,9 @@ const FRAMEWORKS = {
   foundry: /palantir|(?<!azure ai |intel )\bfoundry\b/i,
   salesforce: /salesforce|\bapex\b.*\bvisualforce\b/i,
   servicenow: /servicenow|service now/i,
+  // Not a bare "helix" (a biotech, and a word) or a bare "BMC" (a baseboard
+  // management controller in firmware postings).
+  helix: /\bbmc helix\b|\bhelix (?:itsm|innovation studio)\b/i,
   power_platform: /power platform|power apps|powerapps|power automate/i,
   // Embedded firmware stack, for a profile that lists these in
   // scoring.frameworks (2026-12-20). Same rule as above: the title or
@@ -805,7 +816,14 @@ function selfTest() {
   assert(!hatsIn('Facilitate stakeholder workshops and document the REST API with Python examples.').includes('developer'),
     'a facilitation workshop is not a Foundry build term');
 
+  assert(hatsIn('Build ServiceNow Next Experience workspaces in UI Builder and wire them to a REST API.').includes('developer'), 'a ServiceNow UI Builder req is developer');
+  assert(hatsIn('Configure BMC Helix ITSM and extend it in Innovation Studio through its REST API.').includes('developer'), 'a Helix build req is developer');
+  assert(!hatsIn('The CSM owns renewals, reads the API docs and reports in Python.').includes('developer'), 'a customer success manager is not a ServiceNow build term');
+  assert(!hatsIn('Visit our innovation studio and try the self-service portal. REST API and Python a plus.').includes('developer'), 'ordinary portal and studio wording is not a build term');
+
   assert(frameworksIn('experience with ServiceNow ITSM').includes('servicenow'), 'servicenow');
+  assert(frameworksIn('nothing here', 'BMC Helix Developer').includes('helix'), 'helix');
+  assert(!frameworksIn('nothing here', 'Scientist, Helix Genomics').includes('helix'), 'a company called Helix is not the platform');
   assert(travelIn('Travel up to 25% to customer sites. We match 401(k) at 4%.') === 25, 'travel share, not the 401(k) match');
   assert(travelIn('Travel: 10-20% domestic.') === 20, 'a range reads its top');
   assert(travelIn('This role requires no travel.') === 0, 'no travel');

@@ -219,7 +219,7 @@ spend_tier: standard
 #   clearance: secret            # held (secret | ts_sci): reqs at or under it are a bonus; TS/SCI gates unless held
 #   degree: bachelor             # highest held (bachelor | master | phd): one above costs x0.85, a doctorate gates
 #   yoe_ceiling: 8               # a years floor above this gates
-#   frameworks: [salesforce]     # foundry | salesforce | servicenow | power_platform, x1.10 when the role is one
+#   frameworks: [salesforce]     # foundry | salesforce | servicenow | helix | power_platform, x1.10 when the role is one
 #   sector: gov                  # x1.15 for a government / public-sector customer
 #   onsite_within: california    # or norcal, or { name: Washington, places: "seattle|bellevue", states: [wa] }
 #   segments:                    # location buckets; a place list matching several takes the best pool. No match = catch-all
