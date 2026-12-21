@@ -118,10 +118,10 @@ assert.match(byTitle('Front End Engineer, TS/SCI with Polygraph').gate, /TS\/SCI
 
 // A profile without scoring.hats is not floored by the hats it never asked for:
 // a read, hat-less description scores on the title family. Unread scores the
-// same family but is capped below strong (2026-11-30).
+// same family, capped at 62 (2026-12-21; it was one point under strong).
 const noHats = { ...profile, scoring: undefined };
 const plain = f => buildScorer({ profile: noHats, lanes: [], rows: [row], history: [], facts: f })(row);
-assert.equal(plain(new Map()).score, Math.min(41, plain(facts({ hats: '' })).score));
+assert.equal(plain(new Map()).score, Math.min(62, plain(facts({ hats: '' })).score));
 assert.ok(plain(facts({ hats: '' })).signals.some(s => s.id === 'family'));
 assert.ok(!plain(facts({ hats: '' })).signals.some(s => s.id === 'hats'));
 assert.equal(plain(facts({ clearance: 'ts_sci' })).score, 0, 'gates still read the description');
@@ -156,10 +156,10 @@ assert.ok(!nb(facts({ clearance: 'secret', sector: 'gov', frameworks: 'foundry',
   .some(s => ['clearance', 'sector', 'framework', 'degree', 'pool'].includes(s.id)), 'no bonuses or penalties it never asked for');
 
 // 2026-11-30 filter rules.
-// No description read: never strong, however good the title.
+// No description read: capped at 62, which a primary title can reach (2026-12-21).
 {
   const s = score(new Map());
-  assert.ok(s.score <= 41 && s.band !== 'strong' && s.band !== 'premier', `unread row scored ${s.score} ${s.band}`);
+  assert.ok(s.score > 41 && s.score <= 62, `unread row scored ${s.score} ${s.band}`);
 }
 // Reposts bite from the third URL, harder from the fifth; two URLs is a normal re-list.
 {

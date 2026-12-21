@@ -96,7 +96,7 @@ export const SIGNALS = [
   { id: 'volume', label: 'Employer posting volume', floor: 0.95, range: '×0.95', reads: 'how many reqs this employer has open in the pipeline' },
   { id: 'repost', label: 'Repost pattern', floor: 0.75, range: '×0.75 – ×0.85', reads: 'same company and title surfaced under three or more URLs; applied past the timing floor so it always bites' },
   { id: 'nopay', label: 'No pay listed', floor: 1, range: '×1.00', reads: 'neither the description nor the posting states a salary — flagged, never dropped' },
-  { id: 'cap', label: 'Evidence cap', floor: 1, range: 'to 41', reads: 'a row scored without its description, or kept with no location, is capped one point under strong' },
+  { id: 'cap', label: 'Evidence cap', floor: 1, range: 'to 62 / 41', reads: 'a row scored without its description is capped at 62; one kept with no location stops one point under strong' },
   { id: 'family', label: 'Title family only', floor: 1, range: '×0.15 – ×0.62', reads: 'the title against target_roles, for a profile without scoring.hats — the description still feeds the gates and modifiers' },
   { id: 'nojd', label: 'No description read', floor: 1, range: '×0.15 – ×0.62', reads: 'the fallback when the posting could not be fetched — title family only, capped below any confirmed two-hat match' },
 ];
@@ -124,6 +124,8 @@ const HAT_FIT = { 3: 1, 2: 0.72, 1: 0.45, 0: 0.15 };
  */
 const TITLE_FIT = { primary: 1, secondary: 0.95, adjacent: 0.85, lane: 0.85, unmatched: 0.75 };
 /** Fallback fit when no description could be read — title family is all there is. */
+/** The most a row scored without its description can reach. */
+export const TITLE_ONLY_CAP = 62;
 const TITLE_ONLY_FIT = { primary: 0.62, secondary: 0.45, adjacent: 0.25, lane: 0.25, unmatched: 0.15 };
 
 /** Seniority words present in a title, lowercased. */
@@ -504,10 +506,10 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
     if (!f || (f.comp_low === null && f.comp_high === null)) add('nopay', 1, 'no pay listed — check before applying');
 
     let score = Math.max(1, Math.round(100 * fit * Math.max(0.55, timing) * repost));
-    // A title-only guess never counts as strong: the digest's strong count is
-    // a promise that someone read the description. A row with no known location
-    // stops at the same place.
-    const cap = BANDS.find(b => b.id === 'strong').min - 1;
+    // A row with no known location never counts as strong. A title-only row
+    // stops at TITLE_ONLY_CAP, which is above strong: Alan's call of 2026-12-21,
+    // after the 41 cap mailed every unread LinkedIn row as ordinary.
+    const cap = unlocated ? BANDS.find(b => b.id === 'strong').min - 1 : TITLE_ONLY_CAP;
     if ((!f || unlocated) && score > cap) {
       signals.push({ id: 'cap', mult: cap / score, why: `capped at ${cap} — strong needs a ${f ? 'known location' : 'read description'}` });
       score = cap;
