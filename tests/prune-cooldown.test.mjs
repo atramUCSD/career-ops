@@ -15,10 +15,10 @@ const URL = 'https://careers.example.com/jobs/2/portal-developer';
 const HEADER = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus';
 const daysAgo = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-test('age and stale prunes cool down for 60 days, location for good, expired has its own log', () => {
+test('age, stale and location prunes cool down for 60 days, expired has its own log', () => {
   assert.equal(cooldownStatus('aged', '2026-12-20'), 'cooldown:2027-02-18');
   assert.equal(cooldownStatus('stale', '2026-12-20'), 'cooldown:2027-02-18');
-  assert.equal(cooldownStatus('location', '2026-12-20'), 'cooldown:9999-12-31');
+  assert.equal(cooldownStatus('location', '2026-12-20'), 'cooldown:2027-02-18');
   assert.equal(cooldownStatus('expired', '2026-12-20'), null);
 });
 

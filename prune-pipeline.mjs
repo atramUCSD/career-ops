@@ -78,13 +78,13 @@ const COOLDOWN_DAYS = 60;
 
 /**
  * The scan-history status that keeps a pruned posting out, or null for an
- * expired one: data/expired-jobs.md already pins a confirmed death for good. A
- * place does not change, so an off-policy row stays out; an old row may be a
- * live req again after the cooldown.
+ * expired one: data/expired-jobs.md already pins a confirmed death for good.
+ * Location and age prunes get the same finite cooldown: location_filter is
+ * config, and a row pruned under it must come back once the filter is widened
+ * (lib/scan-history-columns.mjs keeps config verdicts unpinned for that reason).
  */
 export function cooldownStatus(kind, today) {
   if (kind === 'expired') return null;
-  if (kind === 'location') return 'cooldown:9999-12-31';
   return `cooldown:${new Date(Date.parse(`${today}T00:00:00Z`) + COOLDOWN_DAYS * 86_400_000).toISOString().slice(0, 10)}`;
 }
 
