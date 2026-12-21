@@ -32,6 +32,17 @@ test('a single letter before the dash does not match inside a longer word', () =
   assert.equal(filter('Senior e learning Designer'), false);
 });
 
+test('a dashed keyword does not match across a word break', () => {
+  const filter = buildTitleFilter({ positive: ['engineer', 'developer'], negative: ['co-op', 'on-site', 'on-call'] });
+  assert.equal(filter('Cisco Operations Engineer'), true);
+  assert.equal(filter('Automation Site Reliability Engineer'), true);
+  assert.equal(filter('Python Call Routing Developer'), true);
+  assert.equal(filter('Software Engineer Co-op'), false);
+  assert.equal(filter('On Site Support Engineer'), false);
+  assert.equal(filter('On-Call Engineer'), false);
+  assert.equal(buildTitleFilter({ positive: ['front-end'] })('Senior Front-Ender'), true, 'the last word may run on');
+});
+
 test('description matching keeps its own dash rule', () => {
   assert.equal(foldContentText('Customer\u2011Facing  5\u20137 years'), 'customer-facing 5\u20137 years');
 });

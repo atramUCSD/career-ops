@@ -440,12 +440,16 @@ export function buildDomainFilter(domainKeywords) {
 // rejects "Java Developer" and "Java-based", and no longer eats JavaScript.
 function padded(k) {
   const lower = k.trim().toLowerCase();
-  if (!lower || !/^\s|\s$/.test(k)) return lower;
-  if (lower.startsWith(WORD_PREFIX) || lower.startsWith(STEM_PREFIX)) return lower;
+  if (!lower || lower.startsWith(WORD_PREFIX) || lower.startsWith(STEM_PREFIX)) return lower;
   // An AND-group is split on " + " before its terms are compiled, so a prefix
   // out front would attach to the first term only and mean nothing.
   if (AND_SEPARATOR.test(lower)) return lower;
-  return WORD_PREFIX + lower;
+  if (/^\s|\s$/.test(k)) return WORD_PREFIX + lower;
+  // foldTitle turns the dash into a space, and "co op" then sits inside "Cisco
+  // Operations", "on site" inside "Automation Site". A dashed keyword must
+  // start a word; the word may run on, as a bare keyword's may.
+  if (/[\p{L}\p{N}][-\u2010-\u2015\u2212][\p{L}\p{N}]/u.test(lower)) return STEM_PREFIX + lower;
+  return lower;
 }
 
 // One title_filter entry exactly as buildTitleFilter reads it. Every other
