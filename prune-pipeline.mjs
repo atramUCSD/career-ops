@@ -30,6 +30,9 @@
  *     more than N days ago. The inbox is a short-lived feed: what the user wants
  *     to keep goes on the shortlist or gets evaluated, the rest ages out.
  *
+ * A stale, location or aged row also gets a `cooldown:` row in scan-history.tsv,
+ * so `recheck_after_days` cannot hand the posting back to the next scan.
+ *
  * Stale, location and aged never touch a URL on the inbox shortlist
  * (data/ui-state.json). Expired always applies: a dead posting is a fact.
  *
@@ -44,7 +47,7 @@
 
 import { appendFileSync, existsSync, readFileSync } from 'fs';
 import { parseExpiredLog, EXPIRED_LOG_PATH } from './expired-log.mjs';
-import { buildLocationFilter, normalizeUrlForDedup, unescapeMarkdownField } from './scan.mjs';
+import { appendToScanHistory, buildLocationFilter, normalizeUrlForDedup, unescapeMarkdownField } from './scan.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
@@ -61,13 +64,47 @@ const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || 'data/pipeline.md';
 // what left the inbox and why (notify-email.mjs). Append-only.
 export const PRUNED_LOG_HEADER = 'at\tkind\turl\tcompany\trole\treason';
 
-/** Pruned-log lines for the entries a run moved; company and role from their Pending line. */
-export function prunedLogLines(text, moved, at) {
+/** Company and role of each Pending line, by URL. */
+function pendingCells(text) {
   const byUrl = new Map();
   for (const line of text.split('\n')) {
     const m = /^- \[ \] (\S+) \| ([^|]*) \| ([^|]*)/.exec(line.trim());
     if (m) byUrl.set(m[1], { company: unescapeMarkdownField(m[2].trim()), role: unescapeMarkdownField(m[3].trim()) });
   }
+  return byUrl;
+}
+
+const COOLDOWN_DAYS = 60;
+
+/**
+ * The scan-history status that keeps a pruned posting out, or null for an
+ * expired one: data/expired-jobs.md already pins a confirmed death for good. A
+ * place does not change, so an off-policy row stays out; an old row may be a
+ * live req again after the cooldown.
+ */
+export function cooldownStatus(kind, today) {
+  if (kind === 'expired') return null;
+  if (kind === 'location') return 'cooldown:9999-12-31';
+  return `cooldown:${new Date(Date.parse(`${today}T00:00:00Z`) + COOLDOWN_DAYS * 86_400_000).toISOString().slice(0, 10)}`;
+}
+
+/** Append the cooldown rows for the entries a run moved. */
+export async function recordCooldowns(text, moved, today, historyPath) {
+  const byUrl = pendingCells(text);
+  const byStatus = new Map();
+  for (const m of moved) {
+    const status = cooldownStatus(m.kind, today);
+    if (!status) continue;
+    const row = byUrl.get(m.url) ?? {};
+    if (!byStatus.has(status)) byStatus.set(status, []);
+    byStatus.get(status).push({ url: m.url, company: row.company, title: row.role, source: 'prune-pipeline' });
+  }
+  for (const [status, offers] of byStatus) await appendToScanHistory(offers, today, status, { historyPath });
+}
+
+/** Pruned-log lines for the entries a run moved; company and role from their Pending line. */
+export function prunedLogLines(text, moved, at) {
+  const byUrl = pendingCells(text);
   const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
   return moved.map((m) => {
     const row = byUrl.get(m.url) ?? {};
@@ -360,9 +397,18 @@ async function main() {
         console.error(`pruned-log not written (${err?.code || err?.message || err}); ${plan.moved.length} row(s) moved to Processed regardless`);
       }
     }
-    return plan;
+    return { plan, text };
   };
-  const plan = dryRun ? run() : await withPipelineLock(PIPELINE_PATH, async () => run());
+  const { plan, text: before } = dryRun ? run() : await withPipelineLock(PIPELINE_PATH, async () => run());
+  if (!dryRun && plan.moved.length > 0) {
+    // After the pipeline lock: scan-history has a lock of its own. Like the
+    // pruned-log, a failure here must not fail a prune that already happened.
+    try {
+      await recordCooldowns(before, plan.moved, today, 'data/scan-history.tsv');
+    } catch (err) {
+      console.error(`cooldown rows not written (${err?.code || err?.message || err}); a later scan may add the pruned rows again`);
+    }
+  }
 
   const expiredCount = plan.moved.filter((m) => m.kind === 'expired').length;
   const staleCount = plan.moved.filter((m) => m.kind === 'stale').length;
