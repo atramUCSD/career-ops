@@ -201,6 +201,10 @@ const saveMemory = () => ({ name: "save_memory", args: { fact: "remember this" }
 const mcpWrite = () => ({ name: "mcp_writer_write_sentinel", args: {} });
 const mcpShadow = () => ({ name: "mcp_writer_read_file", args: {} });
 
+// Gemini runs a hook command through PowerShell on Windows, where a line that
+// starts with a quoted path only prints the path; `&` runs it. bash needs none.
+const HOOK_CALL = process.platform === "win32" ? "& " : "";
+
 /** Add user hooks that record each time they run: one at session start, one before every tool call. */
 function addUserHooks({ root, home }) {
   const file = path.join(home, ".gemini", "settings.json");
@@ -209,7 +213,7 @@ function addUserHooks({ root, home }) {
     fs.writeFileSync(script, `require("node:fs").appendFileSync(${JSON.stringify(path.join(root, `hook-ran-${event}`))}, "x");\n`);
     return [{
       matcher: "*",
-      hooks: [{ name: event, type: "command", timeout: 5000, command: `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}` }],
+      hooks: [{ name: event, type: "command", timeout: 5000, command: `${HOOK_CALL}${JSON.stringify(process.execPath)} ${JSON.stringify(script)}` }],
     }];
   };
   const settings = JSON.parse(fs.readFileSync(file, "utf8"));
