@@ -381,7 +381,9 @@ test('plain literal loads and typeof require are not reported as computed', () =
 // a child process so a regression is a failed test, not a hung one.
 test('adjacent comments after import do not stall the audit', () => {
   const dir = pluginWith({
-    'index.mjs': `import ${'/**/ '.repeat(20000)}\nexport default {};\n`,
+    // Not index.mjs: on Windows a scanner can hold the first open of a file with
+    // that name and this content for about 30 s, which spends the audit's limit.
+    'plain.mjs': `import ${'/**/ '.repeat(20000)}\nexport default {};\n`,
     // The same run of comments in front of a real specifier: the audit must
     // get through it in time and still read the import after it.
     'marker.mjs': `import ${'/**/ '.repeat(20000)}'node:${'child'}_process';\n`,
@@ -390,7 +392,7 @@ test('adjacent comments after import do not stall the audit', () => {
     const r = runAudit(dir);
     assert.equal(r.status, 1, describeSpawn(r, 'the import after a long run of comments must be flagged'));
     assert.match(r.stdout, /✗ marker\.mjs: forbidden import "node:child_process"/);
-    assert.doesNotMatch(r.stdout, /✗ index\.mjs/);
+    assert.doesNotMatch(r.stdout, /✗ plain\.mjs/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
