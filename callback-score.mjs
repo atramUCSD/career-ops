@@ -70,6 +70,7 @@
  * UNTRUSTED CONTENT: description text is pattern-matched for facts, never
  * followed as instruction.
  */
+import { fitLinkedinAge } from './lib/linkedin-age.mjs';
 import { SENIORITY_TOKENS, SUB_BASELINE_SENIORITY } from './role-matcher.mjs';
 import { clearanceIn, sectorIn } from './enrich-jd.mjs';
 
@@ -90,7 +91,7 @@ export const SIGNALS = [
   { id: 'sector', label: 'Government / public sector', floor: 1, range: '×1.15', reads: 'a federal, defense, or state-and-local customer named in the description or title, for a profile with scoring.sector: gov' },
   { id: 'degree', label: 'Degree demand', floor: 0.85, range: '×0.85', reads: 'a required degree one step above the one in scoring.degree' },
   { id: 'level', label: 'Seniority alignment', floor: 0.55, range: '×0.55 – ×1.00', reads: 'seniority and people-management words in the title vs the target level' },
-  { id: 'fresh', label: 'Posting freshness', floor: 0.6, range: '×0.60 – ×1.00', reads: 'days since the board published it' },
+  { id: 'fresh', label: 'Posting freshness', floor: 0.6, range: '×0.60 – ×1.00', reads: 'days since the board published it; on LinkedIn, since its job id was issued if that is longer' },
   { id: 'pool', label: 'Applicant-pool proxy', floor: 0.6, range: '×0.60 – ×1.00', reads: 'the location segment (scoring.segments) as a proxy for how many people are applying' },
   { id: 'volume', label: 'Employer posting volume', floor: 0.95, range: '×0.95', reads: 'how many reqs this employer has open in the pipeline' },
   { id: 'repost', label: 'Repost pattern', floor: 0.75, range: '×0.75 – ×0.85', reads: 'same company and title surfaced under three or more URLs; applied past the timing floor so it always bites' },
@@ -339,6 +340,8 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
   const strengths = new Set(Array.isArray(sc.frameworks) ? sc.frameworks : []);
   const govBonus = sc.sector === 'gov';
   const segments = segmentsOf(profile);
+  // A LinkedIn date is the last repost's; the id knows when the req opened.
+  const linkedinAge = fitLinkedinAge(history.map(h => ({ url: h.url, day: h.seen })));
   const poolOf = name => segments.list.find(s => s.name === name) || segments.fallback;
 
   // Title matching. Built from the profile's own words — the North Star titles
@@ -481,7 +484,9 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
     add('level', lvl.mult, lvl.why);
     fit = Math.min(1, fit * lvl.mult);
 
-    const fr = freshScore(row.age);
+    const idAge = linkedinAge(row.u);
+    const fr = idAge > (row.age ?? -1) ? freshScore(idAge) : freshScore(row.age);
+    if (idAge > (row.age ?? -1)) fr.why += ' by LinkedIn id';
     add('fresh', fr.mult, fr.why);
     const pool = poolOf(row.seg);
     add('pool', pool.mult, pool.why);

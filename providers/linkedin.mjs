@@ -39,9 +39,12 @@
 //
 // Wire in with a `job_boards:` entry carrying `provider: linkedin`.
 
+import { join } from 'node:path';
 import { decodeEntities } from './_html-entities.mjs';
 import { resolveProfileKeywords } from './_profile-keywords.mjs';
 import { sleep } from './_http.mjs';
+import { LINKEDIN_STALE_DAYS, linkedinAgeFromHistory } from '../lib/linkedin-age.mjs';
+import { getCareerOpsRoot } from '../path-resolver.mjs';
 
 const SEARCH_HOST = 'www.linkedin.com';
 const SEARCH_PATH = '/jobs-guest/jobs/api/seeMoreJobPostings/search';
@@ -221,8 +224,7 @@ export default {
           if (seen.has(row.id)) continue;
           seen.add(row.id);
           fresh++;
-          const { id: _id, ...job } = row;
-          jobs.push(job);
+          jobs.push(row);
           if (jobs.length >= maxJobs) break;
         }
         // Every id already seen means this query has stopped producing - either
@@ -231,6 +233,12 @@ export default {
       }
     }
 
-    return jobs.slice(0, maxJobs);
+    // Lowest id first: when two ids carry one posting, the scan keeps the first
+    // it meets, which should be the original and not the repost.
+    const ageOf = linkedinAgeFromHistory(join(getCareerOpsRoot(), 'data', 'scan-history.tsv'));
+    return jobs.slice(0, maxJobs).sort((a, b) => Number(a.id) - Number(b.id)).map(({ id: _id, ...job }) => {
+      const age = ageOf(job.url);
+      return age > LINKEDIN_STALE_DAYS ? { ...job, note: `stale LinkedIn id, about ${age} days old` } : job;
+    });
   },
 };
