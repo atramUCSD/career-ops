@@ -575,12 +575,16 @@ export function workplacePolicyFromConfig(config) {
   return policy;
 }
 
+/** The policy's reason for a row it kept only because of `unknown_location: keep`. */
+export const UNKNOWN_LOCATION_KEPT = 'location_unknown_kept';
+
 export function buildWorkplacePolicy(policy) {
   if (policy === undefined) return () => ({ eligible: true, reason: 'policy_absent' });
   if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw new Error('location_filter.workplace_policy must be an object');
   for (const key of ['onsite_locations', 'onsite_countries', 'onsite_states', 'remote_countries', 'remote_regions']) {
     if (policy[key] != null && !Array.isArray(policy[key])) throw new Error(`workplace_policy.${key} must be a list`);
   }
+  if (policy.unknown_location != null && !['keep', 'reject'].includes(policy.unknown_location)) throw new Error('workplace_policy.unknown_location must be keep or reject');
   const onsite = list(policy.onsite_locations), home = list(policy.remote_countries), regions = list(policy.remote_regions);
   const onsiteStates = new Set(list(policy.onsite_states).map(v => {
     const state = USPS_STATES.find(([name, code]) => name === v || code === v);
@@ -685,6 +689,9 @@ export function buildWorkplacePolicy(policy) {
     const workplace = fold(offer.workplaceType || offer.workplace_type || offer.workArrangement);
     const all = `${loc}. ${heading}. ${meta}. ${description}`;
     const fail = reason => ({ eligible: false, reason });
+    // A board that publishes no location (a sitemap) has nothing to judge, so
+    // every one of its rows failed here. `keep` lets them through, tagged.
+    const unknown = () => (policy.unknown_location === 'keep' ? { eligible: true, reason: UNKNOWN_LOCATION_KEPT } : fail('location_unknown'));
     if (excludedHome(all, homeAliases)) return fail('candidate_country_excluded');
     // An explicitly exclusive foreign country cannot be rescued by a mention
     // of Spain elsewhere in the same field ("Spain / UK only").
@@ -757,8 +764,9 @@ export function buildWorkplacePolicy(policy) {
       if (stateOk && places.some(segment => segmentOnsiteAllowed(segment, onsite, localCodes))) {
         return { eligible: true, reason: 'onsite_location_allowed' };
       }
+      if (!loc) return unknown();
       const cityHit = places.some(segment => has(segment, onsite));
-      return fail(cityHit ? 'onsite_country_restricted' : (loc ? 'onsite_outside_allowed_locations' : 'location_unknown'));
+      return fail(cityHit ? 'onsite_country_restricted' : 'onsite_outside_allowed_locations');
     }
     // Explicit structured countries narrow a covering region. Europe + UK-only
     // never implies Spain. Multiple genuine eligible countries including Spain
@@ -774,6 +782,6 @@ export function buildWorkplacePolicy(policy) {
       && /\bwhere (?:we|the company|the employer) (?:have|has) (?:a |an |our )?hiring presence\b/.test(clause));
     if (conditionalRegion && !supportsHome(geoLoc) && !stateHome && !supportsHome(meta) && !explicitHomeGeography(description)) return fail('remote_eligibility_unconfirmed');
     if (supportsHome(geoLoc) || stateHome || has(geoLoc, regions) || (meta && (supportsHome(meta) || has(meta, regions))) || remoteDescription) return { eligible: true, reason: 'remote_region_allowed' };
-    return fail(loc ? 'remote_eligibility_unconfirmed' : 'location_unknown');
+    return loc ? fail('remote_eligibility_unconfirmed') : unknown();
   };
 }

@@ -46,7 +46,7 @@ const PIPELINE_PATH = process.env.CAREER_OPS_PIPELINE || join(getCareerOpsRoot()
 
 const PENDING_ITEM_RE = /^-\s\[ \]\s+(https?:\/\/\S+)(.*)$/;
 const PROCESSED_RE = /^##\s+(Procesadas|Processed)\s*$/i;
-const LABELED_RE = /^(posted|trust|note):\s*(.*)$/i;
+const LABELED_RE = /^(posted|trust|yrs|note|rank):\s*(.*)$/i;
 
 /**
  * Parse the pending entries out of a pipeline.md.
@@ -71,7 +71,9 @@ export function parsePendingRows(text) {
     const [, url, rest] = m;
     // The scanner escapes `\`, `[` and `]` in each cell (sanitizeMarkdownField);
     // undone here so "Designer \[SK-29710\]" reaches the mail and the page as written.
-    const cells = rest.split('|').map(c => unescapeMarkdownField(c.trim())).filter(Boolean);
+    // Only the empty cell before the first `|` goes: a blank location holds its
+    // place, or the salary after it reads as the location.
+    const cells = rest.split('|').map(c => unescapeMarkdownField(c.trim())).filter((c, i) => c || i > 0);
     const positional = [];
     const labeled = {};
     for (const cell of cells) {

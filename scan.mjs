@@ -37,7 +37,7 @@
  *   node scan.mjs --help                       # print this usage block and exit
  */
 
-import { buildWorkplacePolicy, homeCountryCodes, isCountryKeyword, namesPlaceOutsideHome } from './providers/_country.mjs';
+import { UNKNOWN_LOCATION_KEPT, buildWorkplacePolicy, homeCountryCodes, isCountryKeyword, namesPlaceOutsideHome } from './providers/_country.mjs';
 import {
   closeSync,
   existsSync,
@@ -896,7 +896,9 @@ export function buildLocationFilter(locationFilter) {
     // unless the config opted into strict mode: a location-restricted sweep
     // against a provider that never returns a location would otherwise let
     // every out-of-region posting through (#3276).
-    if (lower === '' && hint === '') return !strict;
+    // `workplace_policy.unknown_location: keep` is the narrower answer to the same
+    // question, so it wins over strict.
+    if (lower === '' && hint === '') return !strict || locationFilter.workplace_policy?.unknown_location === 'keep';
     const matches = (m) => (lower !== '' && m(lower, original)) || (hint !== '' && m(hint, undefined, lower));
     // `block_hard` is the ONE tier always_allow cannot override. It exists because
     // a European city name can be a whole word inside a non-European location, so
@@ -935,7 +937,17 @@ export function buildLocationFilter(locationFilter) {
   // location tiers. Arbitrary caller-provided filters have no such capability.
   return Object.assign(filter, {
     workplacePolicyOnly: (location, url, title, offer) => workplacePolicy(location, title, offer).eligible,
+    keptUnknownLocation: (location, title, offer) => workplacePolicy(location, title, offer).reason === UNKNOWN_LOCATION_KEPT,
   });
+}
+
+/**
+ * Note on the pipeline row that a posting passed only because
+ * `workplace_policy.unknown_location: keep` admits rows with no location.
+ */
+export function tagUnknownLocation(job, locationFilter) {
+  if (!locationFilter.keptUnknownLocation?.(job.location, job.title, job)) return;
+  job.note = [typeof job.note === 'string' ? job.note : '', 'location unknown'].filter(Boolean).join('; ');
 }
 
 // ── Posting-age filter ──────────────────────────────────────────────
@@ -6412,6 +6424,7 @@ async function main() {
           continue;
         }
         if (!company._isBoard) employerLocationAccepted.add(locationUrl);
+        tagUnknownLocation(job, locationFilter);
         const knownSince = historyDates.get(seenJobKey(offerPostingUrl(job) || job.url));
         if (!postingAgeFilter(job.postedAt, job.minAgeDays, knownSince)) {
           totalFilteredPostingAge++;

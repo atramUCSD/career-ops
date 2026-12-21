@@ -227,7 +227,8 @@ export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxA
   return (url, rest) => {
     const cells = rest.split('|').map((c) => c.trim());
     const [, , title = '', location = ''] = cells;
-    const loc = /^posted:/.test(location) ? '' : location;
+    // A row with no location goes straight to its labeled segments.
+    const loc = /^(?:posted|trust|yrs|note|rank):/.test(location) ? '' : location;
     if (locationFilter && !locationFilter(loc, url, title, {})) {
       return { kind: 'location', reason: `outside location policy (${loc || 'no location'})` };
     }

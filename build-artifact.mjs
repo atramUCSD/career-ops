@@ -457,7 +457,8 @@ export function buildModel({ root = ROOT, now = new Date(), profileRoot = null, 
   // Response-likelihood prior. Runs after rows exist because two of its
   // signals — how many reqs a company has open, how often a company+title pair
   // has been seen — are properties of the pipeline, not of a single row.
-  const scoreRow = buildScorer({ profile, lanes, rows, history: history.added, facts: jdFacts });
+  const keepUnknownLocation = portals.location_filter?.workplace_policy?.unknown_location === 'keep';
+  const scoreRow = buildScorer({ profile, lanes, rows, history: history.added, facts: jdFacts, keepUnknownLocation });
   for (const r of rows) {
     const s = scoreRow(r);
     r.cb = s.score;

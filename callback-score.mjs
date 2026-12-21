@@ -95,7 +95,7 @@ export const SIGNALS = [
   { id: 'volume', label: 'Employer posting volume', floor: 0.95, range: '×0.95', reads: 'how many reqs this employer has open in the pipeline' },
   { id: 'repost', label: 'Repost pattern', floor: 0.75, range: '×0.75 – ×0.85', reads: 'same company and title surfaced under three or more URLs; applied past the timing floor so it always bites' },
   { id: 'nopay', label: 'No pay listed', floor: 1, range: '×1.00', reads: 'neither the description nor the posting states a salary — flagged, never dropped' },
-  { id: 'cap', label: 'Unread cap', floor: 1, range: 'to 41', reads: 'a row scored without its description is capped one point under strong' },
+  { id: 'cap', label: 'Evidence cap', floor: 1, range: 'to 41', reads: 'a row scored without its description, or kept with no location, is capped one point under strong' },
   { id: 'family', label: 'Title family only', floor: 1, range: '×0.15 – ×0.62', reads: 'the title against target_roles, for a profile without scoring.hats — the description still feeds the gates and modifiers' },
   { id: 'nojd', label: 'No description read', floor: 1, range: '×0.15 – ×0.62', reads: 'the fallback when the posting could not be fetched — title family only, capped below any confirmed two-hat match' },
 ];
@@ -313,8 +313,12 @@ function gateOf(f, walkAway, loc, title, rules, relocates = false) {
  * `facts` is a Map(url -> row from data/jd-facts.tsv), or empty when
  * enrich-jd.mjs has not run. Empty is a supported state: every row then scores
  * on its title family and says "no description read" in its own tooltip.
+ *
+ * `keepUnknownLocation` mirrors portals.yml's workplace_policy.unknown_location:
+ * keep. A row it admitted with no location is worth a look, not a relocation to
+ * gate and not a strong match either.
  */
-export function buildScorer({ profile = {}, lanes = [], rows = [], history = [], facts = new Map() } = {}) {
+export function buildScorer({ profile = {}, lanes = [], rows = [], history = [], facts = new Map(), keepUnknownLocation = false } = {}) {
   const fitByArchetype = new Map(
     (profile.target_roles?.archetypes || []).map(a => [a.name, a.fit || 'secondary']),
   );
@@ -395,7 +399,8 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
     const family = titleFamily !== 'unmatched' ? titleFamily
       : row.lane !== 'core' ? 'lane' : 'unmatched';
 
-    const gate = gateOf(f, walkAway, row.l, row.t || '', rules, poolOf(row.seg).gate);
+    const unlocated = keepUnknownLocation && !String(row.l || '').trim();
+    const gate = gateOf(f, walkAway, row.l, row.t || '', rules, poolOf(row.seg).gate && !unlocated);
     if (gate) {
       signals.push({ id: 'gate', mult: 0, why: gate });
       return { score: 0, band: 'blocked', gate, signals, family };
@@ -495,10 +500,11 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
 
     let score = Math.max(1, Math.round(100 * fit * Math.max(0.55, timing) * repost));
     // A title-only guess never counts as strong: the digest's strong count is
-    // a promise that someone read the description.
+    // a promise that someone read the description. A row with no known location
+    // stops at the same place.
     const cap = BANDS.find(b => b.id === 'strong').min - 1;
-    if (!f && score > cap) {
-      signals.push({ id: 'cap', mult: cap / score, why: `capped at ${cap} — strong needs a read description` });
+    if ((!f || unlocated) && score > cap) {
+      signals.push({ id: 'cap', mult: cap / score, why: `capped at ${cap} — strong needs a ${f ? 'known location' : 'read description'}` });
       score = cap;
     }
     return { score, band: bandOf(score), gate: null, signals, family };

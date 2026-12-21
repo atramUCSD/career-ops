@@ -35,6 +35,10 @@ as its default; a supplied nonempty country list must name a recognized country.
   and "Menlo Park, NJ" no longer match a Berkeley, Fremont or Menlo Park on
   `onsite_locations`. Only a state written right after the city counts, so a
   multi-city string such as "San Francisco, CA • New York, NY" still matches.
+- `unknown_location: keep` (default `reject`) admits a posting that publishes no
+  location at all, such as a row from a sitemap. The pipeline row carries
+  `note: location unknown`, and its match score stops one point under strong
+  until a location is known. It also overrides `strict` for those rows.
 - Remote roles must show an allowed country or a configured covering region.
   A bare `Remote` label or a timezone requirement is not sufficient evidence.
 - Structured applicant-country restrictions and explicit English eligibility
