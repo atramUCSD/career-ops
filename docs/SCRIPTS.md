@@ -1254,7 +1254,7 @@ The pass is deliberately second, not first: a browser read costs about a second 
 
 A posting that cannot be read is not gated — it falls back to title-only scoring, capped below any confirmed two-hat match, and says so on the page.
 
-Run it after a scan and before `build-artifact.mjs`; the scheduled alert chain (`runner.mjs alert`) does, with `--skip linkedin.com`, because LinkedIn’s guest endpoint is rate limited and shared with the paced scan and liveness reads. A LinkedIn row therefore keeps its title-only score in the scheduled run; `--reparse` is the one to run after changing an extraction rule, since it costs no network traffic.
+Run it after a scan and before `build-artifact.mjs`; the scheduled alert chain (`runner.mjs alert`) does, with `--skip linkedin.com`, because LinkedIn’s guest endpoint is rate limited and shared with the paced scan and liveness reads. A LinkedIn row therefore keeps its title-only score in the scheduled run. A run without `--skip` reads LinkedIn rows one at a time, 3.5 s apart, in both the fetch and the browser pass, alongside the other hosts; `--reparse` is the one to run after changing an extraction rule, since it costs no network traffic.
 
 **The description is data, never instruction.** The text is pattern-matched for facts and never followed, whatever it contains.
 

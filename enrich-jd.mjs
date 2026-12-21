@@ -31,6 +31,7 @@ import { readFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { launchHeadless } from './lib/chromium-launch-error.mjs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parsePendingRows, skipsHost } from './swarm.mjs';
 import { greenhouseEmbed } from './liveness-api.mjs';
 import { LIVENESS_CONTEXT_OPTIONS } from './liveness-browser.mjs';
@@ -48,6 +49,8 @@ const CACHE = join(DATA_ROOT, 'data/jd-cache');
 const FACTS = join(DATA_ROOT, 'data/jd-facts.tsv');
 const TIMEOUT_MS = 15_000;
 const CONCURRENCY = 6;
+/** LinkedIn rows go one at a time, this far apart, in both passes: the pace the liveness rung keeps on the same guest endpoint. */
+const LINKEDIN_GAP_MS = 3_500;
 /** Longest wait for any row to finish before the run gives up (see main). A browser page's own budget is 3×TIMEOUT_MS. */
 const STALL_MS = 180_000;
 
@@ -120,6 +123,20 @@ const FRAMEWORKS = {
   salesforce: /salesforce|\bapex\b.*\bvisualforce\b/i,
   servicenow: /servicenow|service now/i,
   power_platform: /power platform|power apps|powerapps|power automate/i,
+  // Embedded firmware stack, for a profile that lists these in
+  // scoring.frameworks (2026-12-20). Same rule as above: the title or
+  // the opening ~800 characters. Bring-up needs the hyphen or the closed form,
+  // since "bring up" with a space is ordinary English.
+  yocto: /\byocto\b/i,
+  embedded_linux: /embedded linux/i,
+  freertos: /\bfree ?rtos\b/i,
+  bsp: /\bbsps?\b|board support package/i,
+  bootloader: /\bboot ?loaders?\b|\bu-boot\b/i,
+  // Cortex-M only: "bare-metal" alone also means bare-metal servers.
+  cortex_m: /\bcortex[- ]?m\d*\b/i,
+  microchip: /\bmicrochip\b|\bpic(?:16|18|24|32)\b/i,
+  bring_up: /\bbring-?up\b/i,
+  ci_cd: /\bci\s*\/\s*cd\b|continuous integration/i,
 };
 
 /**
@@ -459,7 +476,7 @@ export async function readPage(ctx, url) {
  * Nothing is collected here: holding every page's text until the pass ends is
  * memory proportional to the backlog, and the caller already writes each one out.
  */
-export async function browserPass(urls, onEach = () => {}) {
+export async function browserPass(urls, onEach = () => {}, { concurrency = BROWSER_CONCURRENCY, gapMs = 0 } = {}) {
   if (!urls.length) return;
   const { chromium } = await import('playwright');
   const browser = await launchHeadless(chromium);
@@ -467,13 +484,14 @@ export async function browserPass(urls, onEach = () => {}) {
     const queue = [...urls];
     // A context per worker, so a recycle never closes another worker's page in
     // the middle of its read. browser.close() below disposes whichever are open.
-    await Promise.all(Array.from({ length: BROWSER_CONCURRENCY }, async () => {
+    await Promise.all(Array.from({ length: concurrency }, async () => {
       let ctx = null;
       for (let url = queue.shift(), n = 0; url; url = queue.shift(), n++) {
         if (n % PAGES_PER_CONTEXT === 0) {
           await ctx?.close().catch(() => {});
           ctx = await browser.newContext(LIVENESS_CONTEXT_OPTIONS);
         }
+        if (n && gapMs) await sleep(gapMs);
         onEach(url, await readPage(ctx, url));
       }
     }));
@@ -584,7 +602,8 @@ async function main() {
   // The scheduled run passes --skip linkedin.com: LinkedIn's guest endpoint is
   // rate limited and shared with the scan and liveness reads, which pace
   // themselves, so an unpaced read of every new card there would throttle the
-  // source that feeds most of the pipeline.
+  // source that feeds most of the pipeline. A run without --skip reads
+  // LinkedIn one row at a time, LINKEDIN_GAP_MS apart (see the lanes below).
   const todo = rows
     .filter(r => !skipsHost(r.url, skip))
     .filter(r => refresh || reparse || !facts.has(r.url) || isStale(r.url)
@@ -633,23 +652,38 @@ async function main() {
   };
   progress();
 
-  const queue = [...todo];
-  await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
-    for (let r = queue.shift(); r; r = queue.shift()) {
-      const file = join(CACHE, `${hash(r.url)}.txt`);
-      // --reparse reads the cache however old it is. A row with no cached text
-      // keeps the facts it already has: recording it would overwrite them with ok=0.
-      let text = (reparse || (!refresh && !isStale(r.url))) && existsSync(file) ? readFileSync(file, 'utf-8') : '';
-      if (!text && !reparse) {
-        text = await fetchJd(r.url);
-        if (text) writeFileAtomic(file, text);
+  // LinkedIn rows take one lane of their own, paced; everything else shares
+  // the pool. Both lanes run at once, so the pacing costs the run no time
+  // beyond the LinkedIn rows themselves.
+  const onLinkedIn = r => skipsHost(r.url, ['linkedin.com']);
+  const queue = todo.filter(r => !onLinkedIn(r));
+  const linkedQueue = todo.filter(onLinkedIn);
+  let lastLinked = 0;
+  const one = async r => {
+    const file = join(CACHE, `${hash(r.url)}.txt`);
+    // --reparse reads the cache however old it is. A row with no cached text
+    // keeps the facts it already has: recording it would overwrite them with ok=0.
+    let text = (reparse || (!refresh && !isStale(r.url))) && existsSync(file) ? readFileSync(file, 'utf-8') : '';
+    if (!text && !reparse) {
+      if (onLinkedIn(r)) {
+        const wait = lastLinked + LINKEDIN_GAP_MS - Date.now();
+        if (wait > 0) await sleep(wait);
+        lastLinked = Date.now();
       }
-      if (text || !reparse || !facts.has(r.url)) record(r, text);
-      progress();
-      if (text) ok++;
-      if (++done % 25 === 0) { writeFacts(facts); process.stderr.write(`${done}/${todo.length}\n`); }
+      text = await fetchJd(r.url);
+      if (text) writeFileAtomic(file, text);
     }
-  }));
+    if (text || !reparse || !facts.has(r.url)) record(r, text);
+    progress();
+    if (text) ok++;
+    if (++done % 25 === 0) { writeFacts(facts); process.stderr.write(`${done}/${todo.length}\n`); }
+  };
+  await Promise.all([
+    (async () => { for (let r = linkedQueue.shift(); r; r = linkedQueue.shift()) await one(r); })(),
+    ...Array.from({ length: CONCURRENCY }, async () => {
+      for (let r = queue.shift(); r; r = queue.shift()) await one(r);
+    }),
+  ]);
 
   writeFacts(facts);
 
@@ -663,13 +697,17 @@ async function main() {
     process.stderr.write(`browser pass: ${blind.length} unread\n`);
     const byUrl = new Map(blind.map(r => [r.url, r]));
     let seen = 0;
-    await browserPass(blind.map(r => r.url), (url, { text, location }) => {
+    const onRead = (url, { text, location }) => {
       if (text) { writeFileAtomic(join(CACHE, `${hash(url)}.txt`), text); browsed++; }
       if (location) located++;
       record(byUrl.get(url), text, location);
       progress();
       if (++seen % 25 === 0) { writeFacts(facts); process.stderr.write(`browser ${seen}/${blind.length}\n`); }
-    });
+    };
+    await Promise.all([
+      browserPass(blind.filter(r => !onLinkedIn(r)).map(r => r.url), onRead),
+      browserPass(blind.filter(onLinkedIn).map(r => r.url), onRead, { concurrency: 1, gapMs: LINKEDIN_GAP_MS }),
+    ]);
     writeFacts(facts);
   }
   clearTimeout(stall);
@@ -732,6 +770,11 @@ function selfTest() {
   assert(frameworksIn('x'.repeat(900) + ' we sync Salesforce into the warehouse').length === 0,
     'a framework named deep in the body is a data source, not the job');
   assert(frameworksIn('nothing here', 'Senior Salesforce Developer').includes('salesforce'), 'framework in the title');
+  const emb = frameworksIn('Own board bring-up, U-Boot and the BSP for our Yocto-based embedded Linux images, plus FreeRTOS on bare-metal Cortex-M4 parts (PIC32, CI/CD in GitLab).');
+  for (const k of ['bring_up', 'bootloader', 'bsp', 'yocto', 'embedded_linux', 'freertos', 'cortex_m', 'microchip', 'ci_cd']) {
+    assert(emb.includes(k), `embedded framework ${k}`);
+  }
+  assert(!frameworksIn('We bring up new ideas weekly.').includes('bring_up'), '"bring up" with a space is ordinary English');
   assert(degreeIn('PhD in Machine Learning required.', []) === 'phd', 'phd-only');
   assert(degreeIn('PhD or Bachelor’s with equivalent experience', []) === 'open', 'phd with a BS alternative');
   assert(compIn('The range is $120,000 - $185,000 per year.').high === 185000, 'comp high');
