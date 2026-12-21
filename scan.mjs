@@ -950,6 +950,19 @@ export function tagUnknownLocation(job, locationFilter) {
   job.note = [typeof job.note === 'string' ? job.note : '', 'location unknown'].filter(Boolean).join('; ');
 }
 
+/**
+ * An entry with `ignore_posted_date: true` is a board whose date is when the req
+ * was opened, not when it was posted: Palantir's Lever board lists live roles
+ * opened in 2024. The posting goes on as undated, so max_posting_age_days, a
+ * --since window and prune --stale all keep it, and a note carries the date.
+ */
+export function dropPostedDate(job) {
+  const opened = postedAtIsoDate(job.postedAt);
+  delete job.postedAt;
+  delete job.minAgeDays;
+  if (opened) job.note = [job.note, `req opened ${opened}`].filter(Boolean).join('; ');
+}
+
 // ── Posting-age filter ──────────────────────────────────────────────
 // Optional opt-in. If `max_posting_age_days` is absent (or not a positive
 // integer) in portals.yml, every offer passes. An offer is skipped only when
@@ -6447,7 +6460,9 @@ async function main() {
         }
         if (!company._isBoard) employerLocationAccepted.add(locationUrl);
         tagUnknownLocation(job, locationFilter);
-        const knownSince = historyDates.get(seenJobKey(offerPostingUrl(job) || job.url));
+        if (company.ignore_posted_date === true) dropPostedDate(job);
+        // History holds the same untrusted dates, so it can't age the posting either.
+        const knownSince = company.ignore_posted_date === true ? undefined : historyDates.get(seenJobKey(offerPostingUrl(job) || job.url));
         if (!postingAgeFilter(job.postedAt, job.minAgeDays, knownSince)) {
           totalFilteredPostingAge++;
           st.age++;
