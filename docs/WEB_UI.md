@@ -49,6 +49,8 @@ npm run ui -- --no-open
 
 For your own phone or laptop, prefer `tailscale serve --bg 3000` over `--host`: the socket stays on loopback, and with `CAREER_OPS_TAILNET=1` the launcher detects the tailnet name at startup and lets the request guard answer for it, for the Tailscale logins listed in `CAREER_OPS_TAILNET_USERS` only (unset refuses every one). See "Reaching it from your other devices" in `web/README.md`.
 
+A login in `CAREER_OPS_TAILNET_USERS` but not in `CAREER_OPS_TAILNET_OWNERS` is a viewer: it sees every page and cannot approve, run or write anything. Unset, every login through Serve is a viewer. See `web/README.md`.
+
 ---
 
 ## Process Lifecycle & Architecture

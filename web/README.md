@@ -327,7 +327,13 @@ admitted its host. It can live in `web/.env.local` or in the environment.
 
 ```bash
 CAREER_OPS_TAILNET_USERS="you@github, friend@example.com"
+CAREER_OPS_TAILNET_OWNERS="you@github"
 ```
+
+A listed login that is not in `CAREER_OPS_TAILNET_OWNERS` can view every page
+but gets `403` for anything else: approving on `/review`, running an evaluation,
+switching the profile, any write. **Unset, every login through Serve is a
+viewer.** Requests from this machine's own browser are not affected.
 
 - A user on a node shared in from another tailnet is listed by their own login.
 - Tagged devices and Funnel requests carry no login and are always refused.

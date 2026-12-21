@@ -525,3 +525,29 @@ test("the guard still works with no allowedOrigins passed at all", () => {
   });
   assert.equal(d.ok, true);
 });
+
+test("a listed login that is not an owner can view but not change anything", () => {
+  const viewer = { ...viaServe({ tailnetUser: "friend@example.com" }), tailnetOwners: parseTailnetUsers("me@github") };
+  assert.equal(checkRequest({ ...viewer, method: "GET" }).ok, true, "pages render");
+  assert.equal(checkRequest({ ...viewer, method: "HEAD" }).ok, true);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "post"]) {
+    const d = checkRequest({ ...viewer, method });
+    assert.equal(d.ok, false, method);
+    assert.equal(d.status, 403);
+    assert.match(d.reason, /can view the dashboard but not change it/);
+  }
+});
+
+test("only a login in CAREER_OPS_TAILNET_OWNERS can approve; unset, nobody through Serve can", () => {
+  const owners = parseTailnetUsers("Me@GitHub");
+  assert.equal(checkRequest({ ...viaServe({ tailnetUser: "me@github" }), tailnetOwners: owners, method: "POST" }).ok, true);
+  for (const tailnetOwners of [undefined, parseTailnetUsers(undefined)]) {
+    assert.equal(checkRequest({ ...viaServe({ tailnetUser: "me@github" }), tailnetOwners, method: "POST" }).ok, false);
+  }
+  assert.equal(checkRequest({ ...viaServe({ tailnetUser: "stranger@github" }), tailnetOwners: parseTailnetUsers("stranger@github"), method: "GET" }).ok, false, "an owner still has to be a listed user");
+});
+
+test("this machine's own browser keeps every right with no owner configured", () => {
+  const d = checkRequest({ secFetchSite: "same-origin", origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000", allowedHosts: parseAllowedHosts(undefined), method: "POST" });
+  assert.equal(d.ok, true);
+});

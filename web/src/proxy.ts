@@ -20,7 +20,8 @@ import { dataRootGate, refusalPage } from "@/lib/data-root-gate.mjs";
 // reverse proxy forwards (CAREER_OPS_PROXY_HOSTS, which server.mjs fills with
 // the tailnet name) pass the same Host filter without touching the bind.
 // A request through Tailscale Serve also needs its Tailscale-User-Login listed
-// in CAREER_OPS_TAILNET_USERS; unset refuses every one.
+// in CAREER_OPS_TAILNET_USERS; unset refuses every one. Of those, only a login
+// in CAREER_OPS_TAILNET_OWNERS may send anything but GET, HEAD or OPTIONS.
 //
 // Opt in to extra *origins* the same way with CAREER_OPS_ALLOWED_ORIGINS;
 // unset means none, which is the default and leaves the guard as strict as it
@@ -41,6 +42,8 @@ export function proxy(req: NextRequest) {
     funnelRequest: req.headers.get("tailscale-funnel-request"),
     tailnetUser: req.headers.get("tailscale-user-login"),
     tailnetUsers: parseTailnetUsers(process.env.CAREER_OPS_TAILNET_USERS),
+    tailnetOwners: parseTailnetUsers(process.env.CAREER_OPS_TAILNET_OWNERS),
+    method: req.method,
   });
   if (!decision.ok) {
     return NextResponse.json({ error: decision.reason }, { status: decision.status });

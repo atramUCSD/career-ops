@@ -244,6 +244,10 @@ export function fromTailscale({ host, forwardedFor, funnelRequest }) {
   return String(forwardedFor ?? "").split(",").some(isTailscaleAddress);
 }
 
+// What a viewer may send. A form post, a server action and every route that
+// writes or spawns use another method.
+const VIEW_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 /** @param {string} reason */
 function block(reason) {
   return { ok: false, status: 403, reason };
@@ -261,6 +265,8 @@ function block(reason) {
  * @param {string|null} [req.funnelRequest]  Tailscale-Funnel-Request header, if any
  * @param {string|null} [req.tailnetUser]    Tailscale-User-Login header, if any
  * @param {Set<string>} [req.tailnetUsers]   logins allowed through Tailscale
+ * @param {Set<string>} [req.tailnetOwners]  of those, the logins that may change anything
+ * @param {string} [req.method]              the request method; the proxy always passes it
  * @returns {{ok: true} | {ok: false, status: number, reason: string}}
  */
 export function checkRequest({
@@ -273,6 +279,8 @@ export function checkRequest({
   funnelRequest,
   tailnetUser,
   tailnetUsers,
+  tailnetOwners,
+  method = "GET",
 }) {
   // Host filter (see header — NOT the LAN control): loopback, or an opted-in
   // host. A direct client picks its own Host, so this cannot be what closes F2.
@@ -299,6 +307,12 @@ export function checkRequest({
       return block(
         `Tailscale login ${login || "(none: tagged device or Funnel)"} is not in CAREER_OPS_TAILNET_USERS`,
       );
+    }
+    // Owner and viewer (threat model, 2026-12-21): any listed login may look,
+    // and only one in CAREER_OPS_TAILNET_OWNERS may approve, run or write.
+    // Unset, nobody through Serve can; this machine's own browser always can.
+    if (!VIEW_METHODS.has(String(method).toUpperCase()) && !tailnetOwners?.has(login)) {
+      return block(`Tailscale login ${login} can view the dashboard but not change it: only logins in CAREER_OPS_TAILNET_OWNERS can`);
     }
   }
 
