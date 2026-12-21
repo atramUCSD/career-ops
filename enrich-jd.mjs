@@ -27,10 +27,10 @@
  *   node enrich-jd.mjs --skip linkedin.com   leave these hosts unread (comma list)
  *   node enrich-jd.mjs --self-test     extraction checks, no network
  */
-import { readFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { launchHeadless } from './lib/chromium-launch-error.mjs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parsePendingRows, skipsHost } from './swarm.mjs';
 import { greenhouseEmbed } from './liveness-api.mjs';
@@ -41,17 +41,25 @@ import { htmlToText } from './providers/_html-to-text.mjs';
 import { isRemoteRole } from './providers/_country.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { flagValue, hasFlag, safeIntFlag, validateFlags } from './lib/cli-flags.mjs';
+import { JD_CACHE as CACHE, jdCacheFile } from './lib/jd-cache.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 import { localToday } from './lib/local-today.mjs';
 
 import { getCareerOpsRoot } from './path-resolver.mjs';
 const DATA_ROOT = getCareerOpsRoot();
-const CACHE = join(DATA_ROOT, 'data/jd-cache');
 const FACTS = join(DATA_ROOT, 'data/jd-facts.tsv');
 const TIMEOUT_MS = 15_000;
 const CONCURRENCY = 6;
 /** LinkedIn rows go one at a time, this far apart, in both passes: the pace the liveness rung keeps on the same guest endpoint. */
 const LINKEDIN_GAP_MS = 3_500;
+/**
+ * LinkedIn throttles by address, not by data root, so the mark a refusal leaves
+ * is the machine's: the next profile's run minutes later must see it too.
+ */
+const LINKEDIN_BACKOFF_FILE = join(tmpdir(), 'career-ops-linkedin-backoff');
+const LINKEDIN_BACKOFF_MS = 6 * 3_600_000;
+// 999 is LinkedIn's own "request denied".
+const THROTTLED = new Set([429, 999]);
 /** Longest wait for any row to finish before the run gives up (see main). A browser page's own budget is 3×TIMEOUT_MS. */
 const STALL_MS = 180_000;
 
@@ -59,14 +67,6 @@ export const FACT_COLUMNS = [
   'url', 'ok', 'yoe', 'degree', 'clearance', 'sector',
   'comp_low', 'comp_high', 'remote', 'hats', 'frameworks', 'fetched', 'location', 'travel',
 ];
-
-const hash = url => createHash('sha1').update(url).digest('hex');
-
-/** The description already read for a posting, or '' when there is none. */
-export function cachedJd(url) {
-  const file = join(CACHE, `${hash(url)}.txt`);
-  return existsSync(file) ? readFileSync(file, 'utf-8') : '';
-}
 
 // ---------------------------------------------------------------- extraction
 
@@ -423,7 +423,7 @@ export function hydratedJobText(html) {
 }
 
 /** ATS API first (structured, cheap); otherwise the public page, tags stripped. */
-export async function fetchJd(url) {
+export async function fetchJd(url, { onStatus } = {}) {
   // The shared dispatch, not a private copy: it follows the Greenhouse embed
   // redirect to the board API, and reads SmartRecruiters, Workable and Zoho,
   // none of which a bare res.json() on the resolver's URL can.
@@ -441,6 +441,7 @@ export async function fetchJd(url) {
   }
   try {
     const res = await get(url, { accept: 'text/html' });
+    onStatus?.(res.status);
     if (!res.ok) return '';
     const html = await res.text();
     const hydrated = hydratedJobText(html);
@@ -574,8 +575,8 @@ function writeFacts(map) {
 }
 
 const KNOWN_FLAGS = ['--limit', '--refresh', '--reparse', '--stale', '--retry-unread',
-  '--no-browser', '--skip', '--self-test', '--help', '-h'];
-const VALUE_FLAGS = ['--limit', '--stale', '--skip'];
+  '--no-browser', '--skip', '--linkedin', '--self-test', '--help', '-h'];
+const VALUE_FLAGS = ['--limit', '--stale', '--skip', '--linkedin'];
 
 const USAGE = `Usage:
   node enrich-jd.mjs                 fetch everything not already cached
@@ -586,6 +587,7 @@ const USAGE = `Usage:
   node enrich-jd.mjs --retry-unread  give rows recorded ok=0 another read
   node enrich-jd.mjs --no-browser    fetch only, skip the browser pass
   node enrich-jd.mjs --skip linkedin.com   leave these hosts unread (comma list)
+  node enrich-jd.mjs --linkedin 40   read at most N LinkedIn rows, newest first
   node enrich-jd.mjs --self-test     extraction checks, no network
   node enrich-jd.mjs --help|-h       print this usage block and exit`;
 
@@ -623,12 +625,13 @@ export function parseFlags(argv) {
     noBrowser: hasFlag(argv, '--no-browser'),
     limit: countFlag(argv, '--limit') ?? Infinity,
     staleDays: countFlag(argv, '--stale'),
+    linkedIn: countFlag(argv, '--linkedin'),
     skip,
   };
 }
 
 async function main() {
-  const { selfTest: runSelfTest, refresh, reparse, retryUnread, noBrowser, limit, staleDays, skip } =
+  const { selfTest: runSelfTest, refresh, reparse, retryUnread, noBrowser, limit, staleDays, skip, linkedIn } =
     parseFlags(process.argv.slice(2));
   if (runSelfTest) return selfTest();
   // --stale re-reads postings whose facts were captured more than N days ago.
@@ -648,11 +651,12 @@ async function main() {
   // run. --retry-unread is how a new reader (the browser pass) gets a shot at
   // the backlog it was written for.
   //
-  // The scheduled run passes --skip linkedin.com: LinkedIn's guest endpoint is
-  // rate limited and shared with the scan and liveness reads, which pace
-  // themselves, so an unpaced read of every new card there would throttle the
-  // source that feeds most of the pipeline. A run without --skip reads
-  // LinkedIn one row at a time, LINKEDIN_GAP_MS apart (see the lanes below).
+  // The scheduled run passes --linkedin 40: LinkedIn's guest endpoint is rate
+  // limited and shared with the scan and liveness reads, so reading every new
+  // card there would throttle the source that feeds most of the pipeline. Rows
+  // past the budget are left unrecorded for the next run. Any run reads LinkedIn
+  // one row at a time, LINKEDIN_GAP_MS apart, and stops at the first refusal
+  // (see the lanes below).
   const todo = rows
     .filter(r => !skipsHost(r.url, skip))
     .filter(r => refresh || reparse || !facts.has(r.url) || isStale(r.url)
@@ -707,10 +711,17 @@ async function main() {
   // beyond the LinkedIn rows themselves.
   const onLinkedIn = r => skipsHost(r.url, ['linkedin.com']);
   const queue = todo.filter(r => !onLinkedIn(r));
-  const linkedQueue = todo.filter(onLinkedIn);
-  let lastLinked = 0;
+  let linkedQueue = todo.filter(onLinkedIn);
+  if (linkedIn && !reparse) {
+    // The id grows with time, so the newest postings are read first.
+    const id = r => Number(/(\d{6,})\D*$/.exec(r.url.split('?')[0])?.[1] ?? 0);
+    const backingOff = existsSync(LINKEDIN_BACKOFF_FILE) && Date.now() - statSync(LINKEDIN_BACKOFF_FILE).mtimeMs < LINKEDIN_BACKOFF_MS;
+    linkedQueue = backingOff ? [] : linkedQueue.sort((a, b) => id(b) - id(a)).slice(0, linkedIn);
+    if (backingOff) process.stderr.write('LinkedIn refused a read within the last 6 hours; none read this run\n');
+  }
+  let lastLinked = 0, throttled = false;
   const one = async r => {
-    const file = join(CACHE, `${hash(r.url)}.txt`);
+    const file = jdCacheFile(r.url);
     // --reparse reads the cache however old it is. A row with no cached text
     // keeps the facts it already has: recording it would overwrite them with ok=0.
     let text = (reparse || (!refresh && !isStale(r.url))) && existsSync(file) ? readFileSync(file, 'utf-8') : '';
@@ -720,8 +731,16 @@ async function main() {
         if (wait > 0) await sleep(wait);
         lastLinked = Date.now();
       }
-      text = await fetchJd(r.url);
+      text = await fetchJd(r.url, { onStatus: s => { throttled ||= onLinkedIn(r) && THROTTLED.has(s); } });
       if (text) writeFileAtomic(file, text);
+      // A refusal says nothing about the posting. Recording it as ok=0 would
+      // retire the row for good, so it stays unread for a later run.
+      if (throttled && onLinkedIn(r) && !text) {
+        linkedQueue.length = 0;
+        writeFileSync(LINKEDIN_BACKOFF_FILE, '');
+        process.stderr.write('LinkedIn refused a read; the rest wait for a later run\n');
+        return;
+      }
     }
     if (text || !reparse || !facts.has(r.url)) record(r, text);
     progress();
@@ -739,16 +758,18 @@ async function main() {
 
   // Second pass: everything the fetch path could not read, read with a browser.
   // --reparse stays offline, so it never gets here.
+  // A budgeted or refused LinkedIn lane gets no browser reads: they are the same
+  // host, and rows it left unread are not failures.
   let browsed = 0, located = 0;
   const blind = reparse || noBrowser
     ? []
-    : todo.filter(r => facts.get(r.url)?.ok !== '1');
+    : todo.filter(r => facts.get(r.url)?.ok !== '1' && !(onLinkedIn(r) && (linkedIn || throttled)));
   if (blind.length) {
     process.stderr.write(`browser pass: ${blind.length} unread\n`);
     const byUrl = new Map(blind.map(r => [r.url, r]));
     let seen = 0;
     const onRead = (url, { text, location }) => {
-      if (text) { writeFileAtomic(join(CACHE, `${hash(url)}.txt`), text); browsed++; }
+      if (text) { writeFileAtomic(jdCacheFile(url), text); browsed++; }
       if (location) located++;
       record(byUrl.get(url), text, location);
       progress();

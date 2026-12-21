@@ -104,6 +104,9 @@ const profileNames = root => {
 // The inbox is a short-lived feed: a posting not shortlisted or evaluated within
 // this many days of first being seen leaves Pending (prune-pipeline.mjs --max-age).
 const INBOX_MAX_AGE_DAYS = '14';
+// LinkedIn descriptions read per profile per run, 3.5 s apart: about 2.5 minutes
+// before the mail.
+const LINKEDIN_READS = '40';
 
 export function alert({ exec, log, root = ROOT }) {
   // swarm.mjs owns preflight, scan, liveness and prune, and exits non-zero on
@@ -124,8 +127,8 @@ export function alert({ exec, log, root = ROOT }) {
   // A title-only row is capped at 25 for a lane keyword and 62 for a target
   // title, so the mail depends on reading descriptions. Not fatal: an unread
   // row keeps its title-only score, and a later read that lifts it into a top
-  // band mails it as "upgraded". LinkedIn is skipped, see --skip in enrich-jd.mjs.
-  if (exec(['enrich-jd.mjs', '--skip', 'linkedin.com'])) log('enrich', 'FAILED - continuing');
+  // band mails it as "upgraded". LinkedIn gets a small budget, see enrich-jd.mjs.
+  if (exec(['enrich-jd.mjs', '--linkedin', LINKEDIN_READS])) log('enrich', 'FAILED - continuing');
   if (exec(['build-artifact.mjs'])) {
     log('artifact', 'FAILED - alert skipped');
     stopped(exec, log, 'the pipeline page did not build, so no alert went out');
@@ -165,7 +168,7 @@ export function alert({ exec, log, root = ROOT }) {
     if (exec(['profiles.mjs', 'run', name, 'prune-pipeline.mjs', '--location', '--max-age', INBOX_MAX_AGE_DAYS, '--quiet'])) {
       log(`profile ${name} prune`, 'FAILED - continuing');
     }
-    if (exec(['profiles.mjs', 'run', name, 'enrich-jd.mjs', '--skip', 'linkedin.com'])) {
+    if (exec(['profiles.mjs', 'run', name, 'enrich-jd.mjs', '--linkedin', LINKEDIN_READS])) {
       log(`profile ${name} enrich`, 'FAILED - continuing');
     }
     // alert.cmd mailed even when this failed, attaching the previous run's page.

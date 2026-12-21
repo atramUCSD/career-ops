@@ -54,6 +54,7 @@ for (const [args, message] of [
   [['--skip='], /--skip requires a value/],
   [['--skip=,'], /--skip needs at least one host/],
   [['--limit', 'abc'], /--limit needs a positive whole number/],
+  [['--linkedin', '0'], /--linkedin needs a positive whole number/],
   [['--bogus'], /unrecognized flag\(s\): --bogus/],
   [['--help', '--bogus'], /unrecognized flag\(s\): --bogus/],
 ]) {
