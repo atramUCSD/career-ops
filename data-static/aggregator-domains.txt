@@ -22,3 +22,4 @@ jobg8.com # aggregator, job distribution network and aggregator
 geebo.com # aggregator, job aggregator scraping third-party postings
 careerbuilder.com # aggregator, aggregates third-party syndication listings
 monster.com # aggregator, aggregates third-party syndication listings
+biospace.com # aggregator (BioSpace), reposts life-science employers' listings

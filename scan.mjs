@@ -90,7 +90,7 @@ import { closesAtIso } from './lib/posting-close.mjs';
 import { normalizeLocation, USPS_STATES } from './lib/location-normalize.mjs';
 import { escapeFormulaCell } from './lib/tsv-formula-escape.mjs';
 import { sectionKind } from './lib/pipeline-sections.mjs';
-import { canonicalJobKey, normalizeUrl, stripTrackingParams, LANGUAGE_PARAMS, languageSubtag, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId } from './url-key.mjs';
+import { canonicalJobKey, normalizeUrl, stripTrackingParams, LANGUAGE_PARAMS, languageSubtag, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId, isAggregatorUrl } from './url-key.mjs';
 import { getCareerOpsRoot, getProfilePath, hasProfileOverride, resolvePipelinePath } from './path-resolver.mjs';
 import { checkLivenessViaApi } from './liveness-api.mjs';
 import { isUnreadableVerdict } from './liveness-core.mjs';
@@ -150,7 +150,7 @@ import { boardTruncation, describeTruncation, partialBoardsNote, partialRepeatHi
 import { playwrightInstallHint } from './lib/playwright-install-hint.mjs';
 import { appendFieldFill, countFill, fillDrops, fillRows, loadFieldFill } from './lib/field-fill.mjs';
 const FIELD_FILL_PATH = path.join(DATA_ROOT, 'data/field-fill.tsv');
-import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries } from './lib/pipeline-md.mjs';
+import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries, wasPruned } from './lib/pipeline-md.mjs';
 
 export const PORTALS_PATH = process.env.CAREER_OPS_PORTALS || path.join(DATA_ROOT, 'portals.yml');
 // An explicit override wins; otherwise the root fixed above, since the .env just
@@ -3308,6 +3308,25 @@ export function companyRoleDedupKey(company, role, canonicalize = defaultCompany
 }
 
 /**
+ * The location a posting contributes to its company+role key: none when the URL
+ * is on LinkedIn or another multi-employer board (`isAggregatorUrl`).
+ *
+ * A board copy's location is the board's own wording, not the employer's.
+ * LinkedIn lists one Cisco req under San Jose and again under San Francisco with
+ * a second id, and a repost names a metro where the employer names a city, so
+ * the copies never shared a located key. With no location the copy seeds and
+ * matches the bare key, which covers every city of the role. Two employer URLs
+ * keep their locations and stay two postings.
+ *
+ * @param {unknown} url - The posting's URL.
+ * @param {unknown} location - The location recorded with it.
+ * @returns {unknown} `location`, or undefined for a board copy.
+ */
+export function dedupLocationOf(url, location) {
+  return isAggregatorUrl(url) ? undefined : location;
+}
+
+/**
  * Marker for a seeded company+role row whose requisition is unknown (in the
  * language sets: whose language is unknown). It means this row named none, not
  * that every id was seen. A later posting that names an id is a different
@@ -3685,7 +3704,7 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // wildcard and no city variant of it can resurface.
   for (const row of trackerRoleRows(applicationsText)) {
     const attributes = attributesFor(row.url);
-    add(row.company, row.role, row.location,
+    add(row.company, row.role, dedupLocationOf(row.url, row.location),
       requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributes.requisitionId }),
       languageFormsForDedup(attributes.language));
   }
@@ -3709,7 +3728,7 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
     if (status !== 'added') continue;
     if ((lastExpiredAt.get(seenJobKey(row.url.trim())) ?? -1) > i) continue;
     if (!shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy)) continue;
-    add(row.company, row.title, row.location,
+    add(row.company, row.title, dedupLocationOf(row.url, row.location),
       requisitionIdsForDedup({ url: row.url, requisitionId: row.requisition_id }),
       languageFormsForDedup(row.language));
   }
@@ -3735,13 +3754,16 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // contribute no pair at all — see entryPosting in lib/pipeline-md.mjs. Same failure the
   // applications.md branch above fixed in #954: a positional regex read the
   // wrong cells, so the seen-set keyed on garbage.
-  for (const { pair, postingUrl } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
+  for (const { pair, postingUrl, pruned } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
+    // Processed rows never expire. A board copy matches a role in any city, so a
+    // row prune moved out months ago would hold back every later req with its title.
+    if (pruned && includeLocation) continue;
     const attributes = attributesFor(postingUrl);
     let requisition = requisitionIdsForDedup({ url: postingUrl, requisitionId: attributes.requisitionId });
     if (requisition.length === 0 && typeof postingUrl === 'string' && postingUrl && !recordedInHistory(postingUrl)) {
       requisition = [UNRECORDED_REQUISITION];
     }
-    add(pair.company, pair.role, pair.location, requisition,
+    add(pair.company, pair.role, dedupLocationOf(postingUrl, pair.location), requisition,
       languageFormsForDedup(attributes.language));
   }
 
@@ -3772,7 +3794,7 @@ function pipelineRoleRows(pipelineText, resolveLocalRef) {
     const pair = entryPosting(entry);
     if (!pair) continue;
     const postingUrl = (typeof resolveLocalRef === 'function' && LOCAL_JD_REF.test(pair.url) && resolveLocalRef(pair.url)) || pair.url;
-    rows.push({ pair, postingUrl });
+    rows.push({ pair, postingUrl, pruned: wasPruned(entry) });
   }
   return rows;
 }
@@ -6507,7 +6529,7 @@ async function main() {
         // Compare requisitions only in overlapping locations: the exact key,
         // truly locationless wildcard rows, and (for a locationless candidate)
         // the prebuilt aggregate of located rows. An unknown ID keeps the
-        // historical duplicate decision. Aggregators use URL dedup only.
+        // historical duplicate decision.
         const baseKey = companyRoleDedupKey(job.company, job.title, canonicalizeCompany);
         // No employer, no company+role identity. A board that cannot name a
         // posting's employer returns `company: ''` (providers/_types.js allows
@@ -6515,12 +6537,14 @@ async function main() {
         // then stood for every unnamed employer at once: a second "Senior
         // Software Engineer" from a different company was dropped as a
         // duplicate of the first. Seeding already skips such rows
-        // (collectSeenCompanyRoles), so they dedup by URL only, as an
-        // aggregator's do.
-        const key = company.aggregator === true || !canonicalizeCompany(job.company)
+        // (collectSeenCompanyRoles), so they dedup by URL only, as a posting
+        // under an aggregator's own name does. An aggregator that names the
+        // employer (LinkedIn) has the identity and dedups like any other source.
+        const employer = canonicalizeCompany(job.company);
+        const key = !employer || (company.aggregator === true && employer === canonicalizeCompany(company.name))
           ? null
           : (dedupIncludeLocation
-            ? companyRoleDedupKey(job.company, job.title, canonicalizeCompany, job.location)
+            ? companyRoleDedupKey(job.company, job.title, canonicalizeCompany, dedupLocationOf(offerPostingUrl(job) || job.url, job.location))
             : baseKey);
         const requisition = requisitionIdsForDedup({ url: job.url, text: job.title, requisitionId: job.requisitionId });
         // The Map: a copy of a role kept this scan (one posting per country)

@@ -3054,9 +3054,10 @@ search_queries:
 # scan-history, an aggregator's clusters are indistinguishable by shape from
 # legitimate ones (both around 2 sightings over 2 dates). See #2703.
 #
-# Scanning keeps every posting: on a flagged entry the intra-scan company+role
-# dedup is skipped (two identical titles under the board's name are two jobs)
-# and only the URL dedups. Companies with no flag are untouched, so leaving
+# Scanning keeps every posting under the board's own name: the company+role
+# dedup is skipped for it (two identical titles there are two jobs) and only the
+# URL dedups. A posting that names its employer, as LinkedIn's do, still dedups
+# on company and role. Companies with no flag are untouched, so leaving
 # this out changes nothing.
 #
 # A recruiting agency's own Lever account, where every posting comes back with

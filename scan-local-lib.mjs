@@ -27,6 +27,7 @@ import { getCareerOpsRoot } from './path-resolver.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import {
   companyRoleDedupKey,
+  dedupLocationOf,
   loadDedupSnapshot,
   appendScanRunSummary,
   resolveDedupIncludeLocation,
@@ -100,7 +101,7 @@ export function createLocalGate({ config = {}, gateOptions = {}, seenRoles } = {
 
   const baseKeyOf = (offer) => companyRoleDedupKey(offer.company, offer.title, dedupCanonicalizer);
   const roleKey = (offer) => (includeLocation
-    ? companyRoleDedupKey(offer.company, offer.title, dedupCanonicalizer, offer.location)
+    ? companyRoleDedupKey(offer.company, offer.title, dedupCanonicalizer, dedupLocationOf(offer.url, offer.location))
     : baseKeyOf(offer));
 
   // The form marker dedupCanonicalizer embeds (key + "\u0000<form>") makes
