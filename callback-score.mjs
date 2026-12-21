@@ -173,9 +173,16 @@ const OTHER = 'Other / unknown';
 
 export function segmentsOf(profile = {}) {
   const spec = Array.isArray(profile.scoring?.segments) ? profile.scoring.segments : DEFAULT_SEGMENTS;
+  // A mistyped preset would leave the entry with no pattern, which makes it the
+  // catch-all and moves every unmatched row into it.
+  const patternOf = s => {
+    if (!s.preset) return s.match;
+    if (!Object.hasOwn(REGION_PRESETS, s.preset)) throw new Error(`scoring.segments: unknown preset "${s.preset}" (known: ${Object.keys(REGION_PRESETS).join(', ')})`);
+    return REGION_PRESETS[s.preset].places;
+  };
   const all = spec.filter(s => s?.name).map(s => ({
     name: String(s.name),
-    re: s.match ? new RegExp(s.match, 'i') : null,
+    re: patternOf(s) ? new RegExp(patternOf(s), 'i') : null,
     mult: Number.isFinite(Number(s.pool)) ? Number(s.pool) : 1,
     why: s.why || String(s.name),
     gate: s.gate === true,
@@ -184,8 +191,16 @@ export function segmentsOf(profile = {}) {
   return { list: all.filter(s => s.re), fallback };
 }
 
+/**
+ * The bucket a location string lands in. A posting open in several places
+ * ("Austin, TX; Palo Alto, CA") matches several segments, and the best one is
+ * the one that counts: an ungated segment over a gated one, then the higher
+ * pool. Equal segments keep the profile's order.
+ */
 export function segmentFor(location, segments = segmentsOf()) {
-  return segments.list.find(s => s.re.test(location || ''))?.name || segments.fallback.name;
+  const tier = s => (s.gate ? -1 : s.mult);
+  const hits = segments.list.filter(s => s.re.test(location || ''));
+  return hits.reduce((best, s) => (tier(s) > tier(best) ? s : best), hits[0])?.name || segments.fallback.name;
 }
 
 function freshScore(age) {
@@ -210,15 +225,24 @@ export function parseMoney(s) {
  * Onsite geography gates only when the description says onsite AND the location
  * resolves to somewhere outside the profile's region. A location string that
  * names no state at all never gates: the same rule as an unreadable
- * description, since a guess must not kill a row. California is the one preset;
- * any other region is { name, places: '<regex>', states: [xx] } in the profile.
+ * description, since a guess must not kill a row. `california` and `norcal` are
+ * the presets; any other region is { name, places: '<regex>', states: [xx] } in
+ * the profile.
  */
 const CA_PLACES = '\\b(?:ca|calif|california)\\b|san diego|san francisco|bay area|silicon valley|san jose|sunnyvale|palo alto|mountain view|santa clara|santa monica|santa barbara|santa cruz|oakland|berkeley|emeryville|alameda|fremont|cupertino|san mateo|foster city|redwood city|menlo park|los angeles|el segundo|culver city|burbank|pasadena|long beach|anaheim|irvine|costa mesa|newport beach|carlsbad|san luis obispo|ventura|sacramento|pleasanton|san ramon|walnut creek|playa vista|west hollywood';
+// Northern California only. CA_PLACES also covers San Diego, Los Angeles and the
+// Central Coast, so a profile that wants the Bay Area could not say so with it.
+const NORCAL_PLACES = 'northern california|\\bnorcal\\b|san francisco|\\bsf\\b|bay area|silicon valley|\\bpeninsula\\b|\\bsouth bay\\b|\\beast bay\\b|san jose|sunnyvale|palo alto|mountain view|santa clara|cupertino|los altos|los gatos|campbell|milpitas|morgan hill|gilroy|menlo park|redwood city|san mateo|foster city|burlingame|san bruno|san carlos|oakland|berkeley|emeryville|alameda|fremont|hayward|pleasanton|livermore|san ramon|walnut creek|san rafael|novato|\\bnapa\\b|santa rosa|santa cruz|scotts valley|sacramento|rancho cordova|folsom|el dorado hills|elk grove|rocklin';
+// norcal names no home state: a California city outside the list is outside it.
+const REGION_PRESETS = {
+  california: { name: 'California', places: CA_PLACES, states: ['ca'] },
+  norcal: { name: 'Northern California', places: NORCAL_PLACES, states: [] },
+};
 const US_STATES = 'al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc'.split(' ');
 
 export function regionOf(spec) {
   if (!spec) return null;
-  const r = spec === 'california' ? { name: 'California', places: CA_PLACES, states: ['ca'] } : spec;
+  const r = typeof spec === 'string' && Object.hasOwn(REGION_PRESETS, spec) ? REGION_PRESETS[spec] : spec;
   const home = (r.states || []).map(s => String(s).toLowerCase());
   const others = US_STATES.filter(s => !home.includes(s));
   return {

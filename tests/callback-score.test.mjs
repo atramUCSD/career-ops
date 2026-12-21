@@ -1,7 +1,7 @@
 // Guards the match-score rewrite: every hard gate fires on its own, a zero
 // always carries a reason, and hat count is what moves a live score.
 import assert from 'node:assert/strict';
-import { buildScorer, inRegion, regionOf } from '../callback-score.mjs';
+import { buildScorer, inRegion, regionOf, segmentFor, segmentsOf } from '../callback-score.mjs';
 import { FACT_COLUMNS } from '../enrich-jd.mjs';
 
 const profile = {
@@ -198,6 +198,31 @@ assert.ok(FACT_COLUMNS.includes('hats') && FACT_COLUMNS.includes('yoe') && FACT_
     'the gate follows the segment the row carries, not the location string');
   const home = buildScorer({ profile: reloc, lanes: [], rows: [row], history: [], facts: new Map() })(row);
   assert.equal(home.gate, null, 'a preferred segment never gates');
+}
+
+// The norcal preset leaves out the rest of California, which CA_PLACES covers.
+{
+  const segments = segmentsOf({ scoring: { segments: [
+    { name: 'Remote', match: 'remote', pool: 0.9 },
+    { name: 'NorCal', preset: 'norcal', pool: 1 },
+    { name: 'Texas', match: 'austin', pool: 0.95, gate: true },
+    { name: 'Elsewhere', pool: 0.6, gate: true }] } });
+  for (const l of ['Palo Alto, CA', 'San Francisco Bay Area', 'SF', 'Santa Rosa, CA', 'Napa, CA', 'Sacramento, CA', 'South Bay, CA']) {
+    assert.equal(segmentFor(l, segments), 'NorCal', l);
+  }
+  for (const l of ['San Diego, CA', 'Los Angeles, CA', 'Irvine, CA', 'Santa Monica, CA', 'Santa Barbara, CA', '']) {
+    assert.equal(segmentFor(l, segments), 'Elsewhere', l);
+  }
+  // Several places: the best tier wins whatever order the profile or the string has.
+  assert.equal(segmentFor('Remote; Palo Alto, CA', segments), 'NorCal');
+  assert.equal(segmentFor('Austin, TX; Remote', segments), 'Remote', 'an ungated segment beats a gated one with a higher pool');
+  assert.equal(segmentFor('San Diego, CA; San Jose, CA', segments), 'NorCal');
+
+  const norcal = regionOf('norcal');
+  assert.equal(inRegion('San Diego, CA', norcal), false);
+  assert.equal(inRegion('Palo Alto, CA', norcal), true);
+  assert.equal(inRegion('San Diego, CA', regionOf('california')), true, 'the california preset is unchanged');
+  assert.throws(() => segmentsOf({ scoring: { segments: [{ name: 'X', preset: 'nocal' }] } }), /unknown preset "nocal"/);
 }
 
 console.log('callback-score tests OK');
