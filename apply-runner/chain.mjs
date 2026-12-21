@@ -8,7 +8,9 @@
  * daily picks the top pending postings by cb score, checks they are live, has the
  * local dashboard evaluate them (/api/run, the reviewed read-only worker), tailors
  * the ones scoring >= 4.0 (/api/prepare), builds a packet with `run.mjs prep`, and
- * mails the count with the /review link. It then drains.
+ * mails the count with the /review link.
+ * `run.mjs prep` parks a packet the evaluation does not back (verdict-hold.mjs),
+ * so it reaches /review as "Apply by hand" and cannot be approved. It then drains.
  *
  * drain submits each approval in data/apply-approvals.jsonl (written by the
  * approve route) that has no outcome yet, through `run.mjs submit`, which
@@ -339,7 +341,7 @@ export async function daily({ root = getCareerOpsRoot(), dryRun = false, now = n
     const prep = runChild(["apply-runner/run.mjs", "prep", "--report", String(Number(report))]);
     const { outcome } = runOutcome(prep.output, prep.code);
     log({ ...base, stage: "prep", report, outcome });
-    ready.push(`${p.c}${p.tier.length ? ` [${p.tier.join(", ")}]` : ""} — ${p.t} (${verdict.score}/5): ${outcome === "ok" ? "one tap" : `apply by hand, ${outcome}`}`);
+    ready.push(`${p.c}${p.tier.length ? ` [${p.tier.join(", ")}]` : ""} — ${p.t} (${verdict.score}/5${p.l ? "" : ", no location listed"}): ${outcome === "ok" ? "one tap" : `apply by hand, ${outcome}`}`);
   }
   await mail(`career-ops: ${ready.length} application${ready.length === 1 ? "" : "s"} ready to review`, ready, loadConfig(root));
   return drain({ root, now });

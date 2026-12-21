@@ -160,6 +160,7 @@ test("submitRefusal lets through only the approved, unchanged packet of an appro
   const app = { status: "Evaluated", notes: "prepared: awaiting review; prepared: approved 2026-12-05" };
   const ok = { packet, app, hash, answerBytes, cvBytes };
   assert.equal(submitRefusal(ok), null);
+  assert.equal(submitRefusal({ ...ok, hold: "held-by-verdict: the evaluation says Skip" }), "held-by-verdict: the evaluation says Skip");
   assert.equal(submitRefusal({ ...ok, hash: "f".repeat(64) }), "not-the-approved-packet");
   assert.equal(submitRefusal({ ...ok, packet: { ...packet, status: "parked" } }), "not-the-approved-packet");
   assert.equal(submitRefusal({ ...ok, app: { ...app, notes: "prepared: awaiting review" } }), "not-approved-on-review");
