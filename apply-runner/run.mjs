@@ -32,6 +32,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { applicationArtifactPaths } from "../application-artifacts.mjs";
 import { HEADED_APPLY_LAUNCH } from "../apply-scope.mjs";
+import { loadRepostClusters } from "../company-history.mjs";
 import { egressLaunchOptions } from "../lib/egress-proxy.mjs";
 import { isMainModule } from "../lib/is-main-module.mjs";
 import { classifyApplyQuestion, prepareFillAnswers, readApplyProfile } from "../web/src/lib/apply/blank-unknown.mjs";
@@ -40,6 +41,7 @@ import { factsOf } from "../web/src/lib/apply/drive-action.mjs";
 import { pickComboboxOption } from "../web/src/lib/apply/option-match.mjs";
 import { isResumeLabel } from "../web/src/lib/apply/resume-label.mjs";
 import { isSubmitControl, snapshotLabel } from "../web/src/lib/apply/submit-guard.mjs";
+import { verdictHold } from "./verdict-hold.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = join(ROOT, "web");
@@ -452,6 +454,13 @@ export function packetAnswers(fields, answers, draft = {}) {
 /** Required fields left blank. The resume upload is the CV, never an answer. */
 export const missingRequired = (rows) => rows.filter((a) => a.required && !a.value && a.type !== "file").map((a) => a.label);
 
+/** verdictHold for report n against the user's own scan history. */
+function holdFor(engine, n, url, app) {
+  const root = engine.userRoot();
+  const { clusters } = loadRepostClusters(root, undefined, join(root, "portals.yml"), app.company);
+  return verdictHold(engine.readReport(n)?.content ?? "", { url, clusters });
+}
+
 async function prep(engine, n, url, dir, app) {
   rmSync(join(dir, "packet.json"), { force: true });
   const packet = { report: Number(n), url, company: app.company, role: app.role, at: new Date().toISOString(), status: "parked", parked: null, hash: null, fingerprint: null, cv: null, answers: [] };
@@ -461,6 +470,9 @@ async function prep(engine, n, url, dir, app) {
     writeJson(dir, "packet.json", packet);
     return code;
   };
+  // Before the browser opens: a held row gets a /review card and no approval hash.
+  const hold = holdFor(engine, n, url, app);
+  if (hold) return finish(park(hold));
   let code = await inspect(engine, n, url, dir);
   if (code) return finish(code);
   const inspected = readJson(join(dir, "inspect.json"));
@@ -488,7 +500,7 @@ async function prep(engine, n, url, dir, app) {
  * carry the approve stamp and still be Evaluated, and the answers and CV must
  * hash to the approval against the form as it was approved.
  */
-export function submitRefusal({ packet, app, hash, answerBytes, cvBytes, started = false, submitted = false }) {
+export function submitRefusal({ packet, app, hash, answerBytes, cvBytes, started = false, submitted = false, hold = null }) {
   // A confirmed send outranks the marker it also left behind, so the reason
   // does not tell the reader to delete the marker and retry.
   if (submitted) return "already-submitted";
@@ -501,7 +513,9 @@ export function submitRefusal({ packet, app, hash, answerBytes, cvBytes, started
   const status = String(app?.status ?? "").trim();
   if (status.toLowerCase() !== "evaluated") return `tracker-status-${status || "missing"}`;
   if (approvalHash(answerBytes, packet.fingerprint, cvBytes) !== hash) return "changed-since-approval";
-  return null;
+  // Again at submit: the packet may predate the check, or the report may have
+  // been re-evaluated since the tap.
+  return hold;
 }
 
 /** application-answers.mjs snapshot of what was sent. */
@@ -526,7 +540,7 @@ async function submit(engine, n, url, dir, hash, app) {
   const cvPath = await engine.resolveSessionCv({ application: n });
   if (!cvPath) return park("no-tailored-cv");
   const sent = join(dir, "submit.json");
-  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath), started: existsSync(join(dir, "submit-started.json")), submitted: existsSync(sent) && readJson(sent).confirmed === true });
+  const refusal = submitRefusal({ packet, app, hash, answerBytes, cvBytes: readFileSync(cvPath), started: existsSync(join(dir, "submit-started.json")), submitted: existsSync(sent) && readJson(sent).confirmed === true, hold: holdFor(engine, n, url, app) });
   if (refusal === "submit-interrupted") console.log(`a submit for report ${n} was clicked and never recorded: check the employer for a confirmation, then delete ${join(dir, "submit-started.json")} to retry`);
   if (refusal) return park(refusal);
 
