@@ -2,7 +2,7 @@
 // always carries a reason, and hat count is what moves a live score.
 import assert from 'node:assert/strict';
 import { buildScorer, inRegion, regionOf, segmentFor, segmentsOf } from '../callback-score.mjs';
-import { FACT_COLUMNS } from '../enrich-jd.mjs';
+import { FACT_COLUMNS, clearanceIn } from '../enrich-jd.mjs';
 
 const profile = {
   target_roles: {
@@ -198,6 +198,21 @@ assert.ok(FACT_COLUMNS.includes('hats') && FACT_COLUMNS.includes('yoe') && FACT_
     'the gate follows the segment the row carries, not the location string');
   const home = buildScorer({ profile: reloc, lanes: [], rows: [row], history: [], facts: new Map() })(row);
   assert.equal(home.gate, null, 'a preferred segment never gates');
+}
+
+// Required gates, ability to obtain costs 10%, not required is no signal at all.
+{
+  const jd = s => score(facts({ hats: 'designer,developer', comp_high: '160000', clearance: clearanceIn(s) }));
+  const open = jd('No clearance required.');
+  const sponsored = jd('Ability to obtain TS/SCI.');
+  assert.equal(jd('Active TS/SCI required.').score, 0);
+  assert.equal(sponsored.gate, null, 'a sponsorable TS/SCI never gates');
+  assert.equal(sponsored.signals.find(s => s.id === 'clearance').mult, 0.9);
+  assert.ok(sponsored.score > 0 && sponsored.score < open.score, `sponsored ${sponsored.score}, open ${open.score}`);
+  assert.ok(!open.signals.some(s => s.id === 'clearance'));
+  const cleared = { ...profile, scoring: { ...profile.scoring, clearance: 'ts_sci' } };
+  const held = buildScorer({ profile: cleared, lanes: [], rows: [row], history: [], facts: facts({ hats: 'designer,developer', clearance: 'ts_sci_obtainable' }) })(row);
+  assert.equal(held.signals.find(s => s.id === 'clearance').mult, 1.12, 'a TS/SCI holder keeps the bonus');
 }
 
 // The norcal preset leaves out the rest of California, which CA_PLACES covers.

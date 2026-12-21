@@ -86,7 +86,7 @@ export const SIGNALS = [
   { id: 'hats', label: 'Role hats demanded', floor: 0.15, range: '×0.15 – ×1.00', reads: 'how many of designer / developer / AI advocate the description demands' },
   { id: 'title', label: 'Title family', floor: 0.75, range: '×0.75 – ×1.00', reads: 'the title against target_roles in config/profile.yml' },
   { id: 'framework', label: 'Named framework', floor: 1, range: '×1.10', reads: 'a framework listed in scoring.frameworks, named in the title or role summary' },
-  { id: 'clearance', label: 'Clearance advantage', floor: 1, range: '×1.12', reads: 'a clearance requirement at or under the one in scoring.clearance — held, and it thins the pool' },
+  { id: 'clearance', label: 'Clearance', floor: 0.9, range: '×0.90 – ×1.12', reads: 'a clearance requirement at or under the one in scoring.clearance — held, and it thins the pool; one above it that the employer sponsors costs a little' },
   { id: 'sector', label: 'Government / public sector', floor: 1, range: '×1.15', reads: 'a federal, defense, or state-and-local customer named in the description or title, for a profile with scoring.sector: gov' },
   { id: 'degree', label: 'Degree demand', floor: 0.85, range: '×0.85', reads: 'a required degree one step above the one in scoring.degree' },
   { id: 'level', label: 'Seniority alignment', floor: 0.55, range: '×0.55 – ×1.00', reads: 'seniority and people-management words in the title vs the target level' },
@@ -269,6 +269,9 @@ const LOW_TRAVEL_PCT = 25;
 
 /** Held-level ladders. A requirement above the held rung is what costs. */
 const CLEARANCE_RANK = { none: 0, secret: 1, ts_sci: 2 };
+// A TS/SCI the employer sponsors ("ability to obtain") is open to anyone below
+// it, but the investigation is a delay and a risk the employer prices in.
+const OBTAINABLE_CLEARANCE_MULT = 0.9;
 const DEGREE_RANK = { bachelor: 1, master: 2, phd: 3 };
 
 /**
@@ -447,7 +450,12 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
         add('framework', 1.1, `${named.join(', ')} — stated strength`);
         fit *= 1.1;
       }
-      const need = CLEARANCE_RANK[f.clearance] || 0;
+      const sponsored = f.clearance === 'ts_sci_obtainable';
+      const need = sponsored ? CLEARANCE_RANK.ts_sci : CLEARANCE_RANK[f.clearance] || 0;
+      if (sponsored && rules.clearance < need) {
+        add('clearance', OBTAINABLE_CLEARANCE_MULT, 'TS/SCI to be obtained — sponsorable, not held');
+        fit *= OBTAINABLE_CLEARANCE_MULT;
+      }
       if (need && rules.clearance >= need) {
         add('clearance', 1.12, `${need === 1 ? 'Secret / Public Trust' : 'TS/SCI'} — held, and it thins the applicant pool`);
         fit *= 1.12;

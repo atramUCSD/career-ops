@@ -150,17 +150,45 @@ export function frameworksIn(text, title = '') {
   return Object.entries(FRAMEWORKS).filter(([, re]) => re.test(head)).map(([k]) => k);
 }
 
+// "No clearance required" names a clearance only to say there is none.
+const CLEARANCE_WORDS = String.raw`(?:(?:active|current|security|government|us|dod|ts\s*/\s*sci|top[- ]secret|secret)\s+)*(?:clearances?|ts\s*/\s*sci|polygraph|poly)`;
+const NO_CLEARANCE = new RegExp([
+  String.raw`\bno\s+${CLEARANCE_WORDS}\s+(?:(?:is|are)\s+)?(?:required|needed|necessary)`,
+  String.raw`\b${CLEARANCE_WORDS}\s+(?:(?:is|are)\s+)?not\s+(?:required|needed|necessary)`,
+  String.raw`\b(?:does|do|will)\s*(?:not|n['’]t)\s+require\s+(?:an?\s+|any\s+)?${CLEARANCE_WORDS}`,
+].join('|'), 'gi');
+
+const OBTAIN = String.raw`\b(?:ability|able|eligible|eligibility|willing|willingness)\s+to\s+(?:obtain|attain|acquire)\b`;
+// The phrase governs the level that follows it in the same clause, unless the
+// clause turns to one that must already be held ("..., with an active TS/SCI").
+const OBTAIN_BEFORE = new RegExp(String.raw`${OBTAIN}(?![^;\n]*\b(?:active|current|currently)\b)[^;\n.]*$`, 'i');
+// "TS/SCI obtainable", or "Top Secret clearance, or the ability to obtain one".
+// The object matters: "TS/SCI (or willingness to obtain a CI poly)" still wants
+// the TS/SCI held.
+const OBTAIN_AFTER = new RegExp(String.raw`^[^;\n.]{0,40}(?:\bobtainable\b|${OBTAIN}\s+(?:one|it|such|this)\b)`, 'i');
+
 /**
  * Clearance. Order is load-bearing: "Top Secret" contains "Secret", so the
  * hard-stop tier must be tested first or every TS/SCI req reads as a bonus.
+ *
+ * ts_sci means it must be held on day one. ts_sci_obtainable means the employer
+ * sponsors it ("ability to obtain a TS/SCI"), which a Secret holder can meet.
  */
 export function clearanceIn(text) {
   // Two boilerplate blocks fire the naive patterns and must go first: the
   // Employee Polygraph Protection Act notice every federal contractor footer
   // carries, and prose uses of 'secret' or 'public trust' that name no clearance.
-  const t = String(text || '').replace(/employee polygraph protection act|polygraph protection/gi, '');
-  const TS = /\bts\s*\/\s*sci\b|top[- ]secret|\bsci\b(?!ence)|polygraph|\bpoly\b|special program access|\bsap\/par\b|\bpar\b access/i;
-  const m = t.match(TS);
+  const t = String(text || '').replace(/employee polygraph protection act|polygraph protection/gi, '')
+    // One clause, not three: "a U.S. Government Top Secret", and the form label
+    // "Must Be Able to Obtain:" with its value on the next line.
+    .replace(/\bu\.\s?s\.(?:\s?a\.)?/gi, 'US').replace(/:\s*\n\s*/g, ': ')
+    .replace(NO_CLEARANCE, ' ');
+  const TS = /\bts\s*\/\s*sci\b|top[- ]secret|\bsci\b(?!ence)|polygraph|\bpoly\b|special program access|\bsap\/par\b|\bpar\b access/gi;
+  const named = [...t.matchAll(TS)];
+  const obtainable = x => OBTAIN_BEFORE.test(t.slice(Math.max(0, x.index - 160), x.index))
+    || OBTAIN_AFTER.test(t.slice(x.index + x[0].length, x.index + x[0].length + 90));
+  const m = named.find(x => !obtainable(x));
+  if (!m && named.length) return 'ts_sci_obtainable';
   if (m) {
     // 'Desired active Secret or Top-Secret clearance' is not a hard requirement;
     // treat a wished-for TS as the Secret tier so it scores instead of gating.
@@ -729,6 +757,24 @@ function selfTest() {
   assert(clearanceIn(ngc) === 'ts_sci', 'TS/SCI beats the bare Secret mention');
   assert(clearanceIn('Active Secret clearance required') === 'secret', 'plain Secret');
   assert(clearanceIn('No clearance needed') === 'none', 'no clearance');
+  // Required, ability to obtain, not required.
+  for (const s of ['Active TS/SCI clearance required.', 'Must hold a Top Secret clearance.',
+    'Current TS/SCI Clearance with active or ability to obtain CI Polygraph is required',
+    'Citizen with an active TS/SCI with CI poly (or willingness to obtain a CI poly)',
+    'Ability to obtain a Secret clearance on day one; an active TS/SCI is required by year two.',
+    'Ability to obtain a polygraph and hold an active TS/SCI']) {
+    assert(clearanceIn(s) === 'ts_sci', `held on day one: ${s}`);
+  }
+  for (const s of ['Ability to obtain TS/SCI', 'Must be eligible to obtain and maintain a U.S. Government Top Secret clearance.',
+    'TS/SCI obtainable', 'Must be able to obtain and hold a TS/SCI', 'Clearance Level Must Be Able to Obtain:\nTop Secret/SCI',
+    'Active Secret or Top Secret security clearance, or the ability to obtain one',
+    'active Secret DoD security clearance with the ability to attain a Top Secret']) {
+    assert(clearanceIn(s) === 'ts_sci_obtainable', `sponsorable: ${s}`);
+  }
+  for (const s of ['No clearance required.', 'No security clearance is required', 'A TS/SCI clearance is not required.',
+    'This role does not require a security clearance.']) {
+    assert(clearanceIn(s) === 'none', `not required: ${s}`);
+  }
 
   // The two boilerplate blocks that would otherwise mark every US posting as
   // government work, and the phrasings that genuinely are.

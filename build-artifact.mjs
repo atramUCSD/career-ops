@@ -60,6 +60,7 @@ const GOV_BOARDS = /^(calcareers|calopps|clearancejobs|usajobs)/i;
  */
 export function publicSectorReason(row, facts) {
   if (facts?.clearance === 'ts_sci') return 'TS/SCI in description';
+  if (facts?.clearance === 'ts_sci_obtainable') return 'TS/SCI to be obtained in description';
   if (facts?.clearance === 'secret') return 'Secret clearance in description';
   if (GOV_BOARDS.test(row.portal || '')) return 'public-agency board';
   if (GOV_TEXT.test(row.t || '')) return 'title';
