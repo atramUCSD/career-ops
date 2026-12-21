@@ -129,8 +129,12 @@ export function foldAccents(s) {
 // multi-word keyword is a substring test, so without the collapse the
 // positive "product manager" missed and the negative "sales engineer" let
 // the posting through.
+//
+// Dashes fold with the spaces: "front-end engineer" and "Front End Engineer"
+// are one role, and boards write the dash as any of U+2010-2015 or U+2212.
+// "Frontend" has no separator to fold and still needs its own keyword.
 export function foldTitle(s) {
-  return foldAccents(String(s ?? '').toLowerCase()).replace(/\s+/g, ' ');
+  return foldAccents(String(s ?? '').toLowerCase()).replace(/[\s\-\u2010-\u2015\u2212]+/g, ' ');
 }
 
 export function compileKeyword(kw) {
@@ -141,6 +145,11 @@ export function compileKeyword(kw) {
     // inside an accented word while `word:vp` did not. Two spellings of one
     // rule in one file is the drift this module was extracted to end.
     const re = anchoredPattern(kw);
+    return (lower) => re.test(lower);
+  }
+  // "e-learning" folds to "e learning", which "Machine Learning" contains.
+  if (/^\p{L} /u.test(kw)) {
+    const re = stemPattern(escapeForRegExp(kw));
     return (lower) => re.test(lower);
   }
   return (lower) => lower.includes(kw);
@@ -176,10 +185,11 @@ export function compileContentKeyword(kw) {
 // distinct traits without importing scan.mjs, which imports it.
 //
 // JD text spells hyphenated words with typographic hyphens and soft hyphens,
-// which foldTitle leaves in place. The en dash (U+2013) is left alone: in JD
-// prose it separates ranges and clauses, not compound words.
+// so those fold to "-". Not foldTitle, which folds every dash to a space: in JD
+// prose the en dash (U+2013) separates ranges and clauses, not compound words.
 export function foldContentText(text) {
-  return foldTitle(String(text ?? '').replace(/[\u2010-\u2012]/g, '-').replace(/\u00AD/g, ''));
+  return foldAccents(String(text ?? '').toLowerCase())
+    .replace(/[\u2010-\u2012]/g, '-').replace(/\u00AD/g, '').replace(/\s+/g, ' ');
 }
 
 const TRAIT_ALTERNATIVE_SEPARATOR = /\s+\|\s+/;
