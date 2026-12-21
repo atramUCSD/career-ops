@@ -39,6 +39,14 @@ as its default; a supplied nonempty country list must name a recognized country.
   location at all, such as a row from a sitemap. The pipeline row carries
   `note: location unknown`, and its match score stops one point under strong
   until a location is known. It also overrides `strict` for those rows.
+- `remote: deny` (default `watch`, which changes nothing) keeps remote roles out.
+  A remote posting passes only when its location also names an allowed onsite
+  place, or its description says the role is based in or onsite in one. A
+  description that says the position is remote ("This is a remote position")
+  rejects the posting whatever city it lists, since LinkedIn lists one remote job
+  under many cities. `prune-pipeline.mjs --location` applies it to pending rows
+  from the descriptions already read. A posting with no location still follows
+  `unknown_location`.
 - Remote roles must show an allowed country or a configured covering region.
   A bare `Remote` label or a timezone requirement is not sufficient evidence.
 - Structured applicant-country restrictions and explicit English eligibility

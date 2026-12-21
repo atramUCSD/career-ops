@@ -684,6 +684,21 @@ export function workplacePolicyFromConfig(config) {
   return policy;
 }
 
+/**
+ * Whether the text says this position is itself remote ("This is a remote
+ * position"). Stricter than enrich-jd's remoteIn, which also reads "remote-friendly" and a
+ * company's general line about people working "fully remotely".
+ */
+export function isRemoteRole(text) {
+  return /\b(?:this\s+is\s+an?|(?:this|the)\s+(?:role|position|job|opportunity)\s+is(?:\s+an?)?)\s+(?:(?:fully|100%|completely|entirely)\s+)?remote\b(?!\s*[-\u2013]?\s*(?:friendly|first|eligible|optional|or\b|up\s+to\b|\d|(?:one|two|three|four)\b))/i.test(String(text || '').replace(/\s+/g, ' '));
+}
+
+// "The role is based in Oakland", "onsite in San Jose", "you will be located at
+// our Palo Alto office". A bare "based in" counts only with the job or the
+// applicant as its subject, since "Acme, based in San Francisco" is about the
+// company. "Hybrid" needs its "in", so "hybrid cloud in Oakland" is not a place.
+const ROLE_PLACE = /\b(?:(?:(?:this|the) (?:role|position|job|opportunity)(?: is| will be)?|you(?: will|'ll| must)? be|must be|candidates? (?:must|will) be) (?:\w+ ){0,2}?(?:based|located)|(?:on-?site|in-office|in office|hybrid)(?: role| position)?(?: based)?) (?:in|at|from|out of) ([^.!?;\n]{1,80})/g;
+
 /** The policy's reason for a row it kept only because of `unknown_location: keep`. */
 export const UNKNOWN_LOCATION_KEPT = 'location_unknown_kept';
 
@@ -694,6 +709,7 @@ export function buildWorkplacePolicy(policy) {
     if (policy[key] != null && !Array.isArray(policy[key])) throw new Error(`workplace_policy.${key} must be a list`);
   }
   if (policy.unknown_location != null && !['keep', 'reject'].includes(policy.unknown_location)) throw new Error('workplace_policy.unknown_location must be keep or reject');
+  if (policy.remote != null && !['watch', 'deny'].includes(policy.remote)) throw new Error('workplace_policy.remote must be watch or deny');
   const onsite = list(policy.onsite_locations), home = list(policy.remote_countries), regions = list(policy.remote_regions);
   const onsiteStates = new Set(list(policy.onsite_states).map(v => {
     const state = USPS_STATES.find(([name, code]) => name === v || code === v);
@@ -861,18 +877,29 @@ export function buildWorkplacePolicy(policy) {
     const structuredOffice = OFFICE.test(loc) || OFFICE.test(workplace) || OFFICE.test(heading);
     const remote = !structuredOffice && !NOT_REMOTE.test(loc) && !NOT_REMOTE.test(heading)
       && (REMOTE.test(loc) || REMOTE_LABEL_FR.test(loc) || workplace === 'remote' || offer.isRemote === true || (!workplace && REMOTE_TITLE.test(heading)));
-    if (!remote) {
-      // Each place needs its own city and country. Berlin, TX does not borrow
-      // Germany from another place in the same posting.
-      const places = placeSegments(loc);
-      // onsite_states: a listed city counts only in these states, so Berkeley,
-      // MO is not Berkeley, CA (2026-12-17). Read on the whole string, since the
-      // segments split "San Francisco, WA - Seattle" after its "WA". A city with
-      // no state right after it is judged by its name alone, as before.
-      const stateOk = !onsiteStates.size || onsite.some(city => cityInStates(loc, city, onsiteStates));
-      if (stateOk && places.some(segment => segmentOnsiteAllowed(segment, onsite, localCodes))) {
-        return { eligible: true, reason: 'onsite_location_allowed' };
+    // Each place needs its own city and country. Berlin, TX does not borrow
+    // Germany from another place in the same posting.
+    const places = placeSegments(loc);
+    // onsite_states: a listed city counts only in these states, so Berkeley,
+    // MO is not Berkeley, CA (2026-12-17). Read on the whole string, since the
+    // segments split "San Francisco, WA - Seattle" after its "WA". A city with
+    // no state right after it is judged by its name alone, as before.
+    const stateOk = !onsiteStates.size || onsite.some(city => cityInStates(loc, city, onsiteStates));
+    const local = stateOk && places.some(segment => segmentOnsiteAllowed(segment, onsite, localCodes));
+    // `remote: deny` wants a job at a listed place. The description outranks the
+    // city: LinkedIn lists one US-remote job under a city it has no office in.
+    // prune-pipeline passes the text as roleText, so that a posting already taken
+    // in is not judged again by the description rules above.
+    if (policy.remote === 'deny') {
+      const role = offer.roleText ? plain(offer.roleText) : description;
+      if (isRemoteRole(role)) return fail('remote_role_denied');
+      if (remote || !loc) {
+        if (local || [...role.matchAll(ROLE_PLACE)].some(m => has(m[1], onsite))) return { eligible: true, reason: 'onsite_location_allowed' };
+        return loc || remote ? fail('remote_denied') : unknown();
       }
+    }
+    if (!remote) {
+      if (local) return { eligible: true, reason: 'onsite_location_allowed' };
       if (!loc) return unknown();
       const cityHit = places.some(segment => has(segment, onsite));
       return fail(cityHit ? 'onsite_country_restricted' : 'onsite_outside_allowed_locations');

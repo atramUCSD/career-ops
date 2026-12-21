@@ -55,6 +55,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, forEachScanHistoryLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 import { fitTargetsFromProfile, scorePosting } from './lib/inbox-rank.mjs';
+import { cachedJd } from './enrich-jd.mjs';
 import { getProfilePath } from './path-resolver.mjs';
 import { parseInbox } from './web/src/lib/pipeline-table.mjs';
 import { fitBand } from './web/src/lib/inbox-bands.mjs';
@@ -259,14 +260,15 @@ export function shieldedUrls(text, targets) {
  * The --location / --max-age check. `rest` is the row after the URL:
  * ` | company | title | location | …`. The location filter is called the way
  * scan.mjs calls it, so a row with no location falls back to the URL's hint.
+ * `describe` gives the description already read for a URL, or ''.
  */
-export function buildPolicy({ locationFilter = null, firstSeen = new Map(), maxAgeDays = null, today, targets = null }) {
+export function buildPolicy({ locationFilter = null, describe = () => '', firstSeen = new Map(), maxAgeDays = null, today, targets = null }) {
   return (url, rest) => {
     const cells = rest.split('|').map((c) => c.trim());
     const [, , title = '', location = ''] = cells;
     // A row with no location goes straight to its labeled segments.
     const loc = /^(?:posted|trust|yrs|note|rank):/.test(location) ? '' : location;
-    if (locationFilter && !locationFilter(loc, url, title, {})) {
+    if (locationFilter && !locationFilter(loc, url, title, { roleText: describe(url) })) {
       return { kind: 'location', reason: `outside location policy (${loc || 'no location'})` };
     }
     // A Premier match stays until it is skipped or scored; the age-out is for
@@ -360,11 +362,13 @@ async function main() {
     console.error(`--max-age expects a positive number of days, got "${args[ageIdx + 1] ?? '(no value)'}"`);
     process.exit(1);
   }
-  let locationFilter = null;
+  let locationFilter = null, describe;
   if (args.includes('--location')) {
     const filter = existsSync('portals.yml') ? loadYaml(readFileSync('portals.yml', 'utf-8'))?.location_filter : null;
     // No filter configured means nothing is off-policy; buildLocationFilter would pass everything anyway.
     if (filter) locationFilter = buildLocationFilter(filter);
+    // A LinkedIn row names a city; only its description says the job is remote.
+    if (filter?.workplace_policy?.remote === 'deny') describe = cachedJd;
   }
 
   if (!existsSync(PIPELINE_PATH)) {
@@ -383,7 +387,7 @@ async function main() {
       console.error('FAILED: data/ui-state.json will not parse, so the shortlist is unknown. Only confirmed-expired entries are pruned this run.');
     }
     const policy = keep && (locationFilter || maxAgeDays)
-      ? buildPolicy({ locationFilter, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today, targets: maxAgeDays ? readFitTargets(getProfilePath(process.cwd())) : null })
+      ? buildPolicy({ locationFilter, describe, firstSeen: maxAgeDays ? readFirstSeen('data/scan-history.tsv') : new Map(), maxAgeDays, today, targets: maxAgeDays ? readFitTargets(getProfilePath(process.cwd())) : null })
       : null;
     const plan = planPrune(text, dead, { staleDays: keep ? staleDays : null, today, keep: keep ?? new Set(), policy });
     if (!dryRun && plan.moved.length > 0) {
