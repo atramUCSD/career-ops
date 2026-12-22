@@ -754,7 +754,9 @@ async function main() {
         return;
       }
     }
-    if (text || !reparse || !facts.has(r.url)) record(r, text);
+    // Nor does reparse record a row it has never read: ok=0 would retire it
+    // before any fetch had a go.
+    if (text || !reparse) record(r, text);
     progress();
     if (text) ok++;
     if (++done % 25 === 0) { writeFacts(facts); process.stderr.write(`${done}/${todo.length}\n`); }
