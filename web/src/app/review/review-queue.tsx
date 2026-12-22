@@ -35,6 +35,8 @@ export type ReviewPacket = {
   status: "ready" | "parked";
   parked: string | null;
   hash: string | null;
+  /** A submit click was started for this packet, so it may have been sent. */
+  clickStarted: boolean;
   url: string;
   shot: string | null;
   answers: PacketAnswer[];
@@ -52,6 +54,8 @@ export type ReviewItem = {
   /** Newest hiring-panel run on this report, read-only. */
   panel: PanelRun | null;
   packet: ReviewPacket | null;
+  /** Why the last approved submit stopped before the click, or null. */
+  submitFailed: string | null;
   flagged: boolean;
 };
 
@@ -167,6 +171,9 @@ export function ReviewQueue({ items }: { items: ReviewItem[] }) {
 
             {isOpen && (
               <div className="border-t border-border px-4 py-4">
+                {item.submitFailed && (
+                  <p className="mb-3 text-sm">Not sent: the last submit stopped before the click ({item.submitFailed}). Approve again to retry.</p>
+                )}
                 {item.packet && <Packet packet={item.packet} />}
                 <Delta item={item} />
 

@@ -180,13 +180,25 @@ export function reportVerdict(markdown) {
 
 export const passesGate = ({ score, legitimacy }) => score != null && score >= APPLY_MIN && !/suspicious/i.test(legitimacy);
 
-/** Approvals with no submit line in the ledger, oldest first, one per report and hash. */
+/**
+ * Approvals the drain still owes a submit, oldest first, one per report and
+ * hash. A line that clicked, or does not say, settles the key for good. A line
+ * refused before the click settles only the approvals made up to then, so a
+ * fresh one from /review runs again. Nothing is retried without that tap.
+ */
 export function pendingApprovals(approvals, ledger) {
-  const done = new Set(ledger.filter((e) => e.stage === "submit").map((e) => `${e.report}:${e.hash}`));
+  const refusedAt = new Map();
+  const clicked = new Set();
+  for (const e of ledger) {
+    if (e.stage !== "submit") continue;
+    const key = `${e.report}:${e.hash}`;
+    if (e.clicked === false && e.at) refusedAt.set(key, e.at);
+    else clicked.add(key);
+  }
   const seen = new Set();
   return approvals.filter((a) => {
     const key = `${a.report}:${a.hash}`;
-    if (done.has(key) || seen.has(key) || !/^[0-9a-f]{64}$/.test(a.hash ?? "") || !Number.isInteger(a.report)) return false;
+    if (clicked.has(key) || (refusedAt.has(key) && !(a.at > refusedAt.get(key))) || seen.has(key) || !/^[0-9a-f]{64}$/.test(a.hash ?? "") || !Number.isInteger(a.report)) return false;
     seen.add(key);
     return true;
   });
@@ -374,7 +386,10 @@ export async function drain({ root = getCareerOpsRoot(), now = new Date() } = {}
         const run = runChild(["apply-runner/run.mjs", "submit", "--report", String(next.report), "--hash", next.hash]);
         const { outcome, warn, clicked } = runOutcome(run.output, run.code);
         const result = outcome === "ok" ? "submitted" : outcome;
-        appendJsonl(ledgerFile, { at: new Date().toISOString(), day, stage: "submit", report: next.report, hash: next.hash, outcome: result, clicked, ...(warn.length ? { warn } : {}) });
+        // Never earlier than the approval it settles: a clock stepped back would
+        // leave that approval pending and this loop refilling the form.
+        const at = [new Date().toISOString(), next.at ?? ""].sort().pop();
+        appendJsonl(ledgerFile, { at, day, stage: "submit", report: next.report, hash: next.hash, outcome: result, clicked, ...(warn.length ? { warn } : {}) });
         results.push(`Report #${next.report}: ${result}${warn.length ? ` (${warn.join("; ")})` : ""}`);
       }
     }, { timeoutMs: 5000 });

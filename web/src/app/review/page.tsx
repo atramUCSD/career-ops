@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { coreModule, findReportFile, readApplications, rootScript, spawnEnv, userRoot } from "@/lib/career-ops";
-import { readReviewPacket } from "@/lib/apply/review-packet.mjs";
+import { failedSubmits, readReviewPacket } from "@/lib/apply/review-packet.mjs";
 import { panelRunsByReport, type PanelRun } from "@/lib/core/hiring-panel";
 import { matchClaims, reviewDelta } from "@/lib/review-diff.mjs";
 import { ReviewQueue, type ReviewItem, type ReviewPacket } from "./review-queue";
@@ -70,19 +70,31 @@ function readOr(p: string | null, fallback = ""): string {
   }
 }
 
+const isApproved = (notes: string) => /prepared:\s*approved/i.test(notes);
+
+/** The report number the Report cell links, the one approvals are keyed on. */
+function linkedReport(cell: string): number {
+  const linked = cell.match(/\]\(([^)]+)\)/)?.[1];
+  return parseInt(linked ? path.basename(linked) : cell, 10);
+}
+
 export default async function ReviewPage() {
   const root = userRoot();
+  const failed = failedSubmits(root);
   // Prepared = the Notes-cell marker, never a novel Status value (the tracker
   // Status stays canonical; see the bulk-prepare contract).
+  // An approved row comes back when its submit was refused before the click.
   const prepared = readApplications().filter(
-    (a) => /prepared:\s*awaiting review/i.test(a.notes) && !/prepared:\s*approved/i.test(a.notes),
+    (a) =>
+      /prepared:\s*awaiting review/i.test(a.notes) &&
+      (!isApproved(a.notes) || (/^evaluated$/i.test(a.status.trim()) && failed.has(linkedReport(a.report)))),
   );
   const [claims, panels]: [Claim[], Map<number, PanelRun>] = prepared.length
     ? await Promise.all([uncertainClaims(), panelRunsByReport()])
     : [[], new Map()];
   const cvMd = readOr(path.join(root, "cv.md"));
 
-  const items: ReviewItem[] = await Promise.all(prepared.map(async (a) => {
+  const loaded = await Promise.all(prepared.map(async (a) => {
     const reportFile = findReportFile(a.n);
     // Report FILE number (kept zero-padded, it can differ from the app number)
     // names both the scratch HTML and the approve target. A backfilled row's
@@ -116,9 +128,12 @@ export default async function ReviewPage() {
       bullets,
       panel,
       packet,
-      flagged: jdUnread || bullets.some((b) => b.claims.length > 0) || (panel?.questions ?? 0) > 0,
+      submitFailed: isApproved(a.notes) ? (failed.get(linkedReport(a.report)) ?? null) : null,
+      flagged: isApproved(a.notes) || jdUnread || bullets.some((b) => b.claims.length > 0) || (panel?.questions ?? 0) > 0,
     };
   }));
+  // No packet, or any sign of a click: a person checks the employer instead.
+  const items: ReviewItem[] = loaded.filter((i) => !i.submitFailed || i.packet?.clickStarted === false);
 
   // Uncertainty first — flagged rows are the ones worth the human's attention.
   items.sort((x, y) => Number(y.flagged) - Number(x.flagged) || parseInt(y.n, 10) - parseInt(x.n, 10));

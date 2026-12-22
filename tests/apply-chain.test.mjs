@@ -93,6 +93,17 @@ test("pending approvals: each report and hash once, minus those with a submit ou
   assert.deepEqual(pendingApprovals(approvals, ledger), [{ report: 7, hash: h("a") }, { report: 7, hash: h("d") }]);
 });
 
+test("a submit refused before the click runs again only on a newer approval; a clicked one never does", () => {
+  const hash = "a".repeat(64);
+  const old = { at: "2026-01-01T10:00:00.000Z", report: 7, hash };
+  const fresh = { ...old, at: "2026-01-02T10:00:00.000Z" };
+  const line = { at: "2026-01-01T10:05:00.000Z", stage: "submit", report: 7, hash, clicked: false, outcome: "parked: fill-issues-on-submit" };
+  assert.deepEqual(pendingApprovals([old], [line]), []);
+  assert.deepEqual(pendingApprovals([old, fresh], [line]), [fresh]);
+  assert.deepEqual(pendingApprovals([old, fresh], [{ ...line, clicked: true }, line]), []);
+  assert.deepEqual(pendingApprovals([old, fresh], [{ ...line, clicked: undefined }]), []);
+});
+
 test("runOutcome reads run.mjs's last ok/parked line and its warnings", () => {
   assert.deepEqual(runOutcome("packet: x\nwarn: set-status exited 4\nok: submitted\n", 0), { outcome: "ok", warn: ["set-status exited 4"], clicked: false });
   assert.deepEqual(runOutcome("parked: inspect\nparked: captcha-on-submit\n", 2), { outcome: "parked: captcha-on-submit", warn: [], clicked: false });

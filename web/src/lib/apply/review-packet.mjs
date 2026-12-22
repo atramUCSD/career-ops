@@ -46,8 +46,43 @@ export function readReviewPacket(dir, outputRoot) {
     // Rendered as a link: only a web URL, never javascript: or a file path.
     url: typeof p.url === "string" && /^https?:\/\//i.test(p.url) ? p.url : "",
     shot: fs.existsSync(path.join(dir, "filled.png")) ? `/api/output?file=${encodeURIComponent(`output/${rel}/filled.png`)}` : null,
+    // run.mjs writes submit-started.json before the click, so this outlives a
+    // crash or timeout that lost the ledger line. Such a packet is never re-offered.
+    clickStarted: ["submit-started.json", "submit.json"].some((f) => fs.existsSync(path.join(dir, f))),
     answers,
   };
+}
+
+function readJsonl(file) {
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, "utf8").split("\n").flatMap((line) => {
+    try {
+      return line ? [JSON.parse(line)] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
+ * Reports whose last submit was refused before the click, with no approval
+ * since: report number to the ledger's outcome text.
+ *
+ * @param {string} dataRoot
+ * @returns {Map<number, string>}
+ */
+export function failedSubmits(dataRoot) {
+  const last = new Map();
+  const clicked = new Set();
+  for (const e of readJsonl(path.join(dataRoot, "data", "apply-ledger.jsonl"))) {
+    if (e?.stage !== "submit") continue;
+    if (e.clicked === false && e.at) last.set(e.report, e);
+    else clicked.add(e.report);
+  }
+  for (const a of readJsonl(path.join(dataRoot, "data", "apply-approvals.jsonl"))) {
+    if (last.has(a?.report) && a.at > last.get(a.report).at) last.delete(a.report);
+  }
+  return new Map([...last].filter(([report]) => !clicked.has(report)).map(([report, e]) => [report, String(e.outcome ?? "failed")]));
 }
 
 /** The hash an approval may name: the packet is ready and approval.txt agrees. */
