@@ -2821,8 +2821,10 @@ export function collectSeenUrls(sources = {}, policy = {}, { extraTokensFor, res
   // Passed in as text like every other source (#2382): reading the file here
   // would make this function impure again and let the real data/ leak into a
   // caller that supplied its own fixtures.
+  // seenJobKey, the key isOfferSeen looks up: for Greenhouse, LinkedIn,
+  // SmartRecruiters, Indeed and Workday it is not the normalized URL.
   for (const url of parseExpiredLog(expiredLogText).keys()) {
-    seen.add(normalizeUrlForDedup(url));
+    seen.add(seenJobKey(url));
   }
 
   // applications.md — extract URLs from report links and any inline URLs

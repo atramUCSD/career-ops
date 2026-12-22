@@ -8,7 +8,7 @@
 // scan and be re-added days after it was confirmed dead.
 import { pass, fail } from './helpers.mjs';
 import { planPrune } from '../prune-pipeline.mjs';
-import { loadSeenUrls, collectSeenUrls, normalizeUrlForDedup } from '../scan.mjs';
+import { loadSeenUrls, collectSeenUrls, isOfferSeen, normalizeUrlForDedup } from '../scan.mjs';
 
 console.log('\nprune-pipeline — keeping the pending list applicable');
 
@@ -109,12 +109,15 @@ planPrune('# P\n\nno sections here\n', dead, { today }).moved.length === 0
 // takes every source as text (#2382), so the expired log is checked the same
 // way the scanner consumes it, and loadSeenUrls is only asked whether it still
 // supplies that source at all.
+// Checked through isOfferSeen, the scanner's own lookup: the log's key has to be
+// the one it asks for, which for these boards is not the normalized URL.
+const DEAD_ELSEWHERE = ['https://www.linkedin.com/jobs/view/4503347283', 'https://jobs.smartrecruiters.com/Acme/744000012345678-sre'];
 const seededSeen = collectSeenUrls({
-  expiredLogText: `| 2026-08-01 | Axon | SRE | 2026-07-01 | greenhouse | http 410 | ${DEAD} |\n`,
+  expiredLogText: [DEAD, ...DEAD_ELSEWHERE].map((u) => `| 2026-08-01 | Axon | SRE | 2026-07-01 | greenhouse | http 410 | ${u} |`).join('\n') + '\n',
 }).seen;
-seededSeen.has(normalizeUrlForDedup(DEAD))
-  ? pass('collectSeenUrls seeds dedup from the expired log')
-  : fail('the expired log does not seed dedup — pruned dead URLs will come back');
+[DEAD, ...DEAD_ELSEWHERE].every((url) => isOfferSeen({ url }, seededSeen))
+  ? pass('collectSeenUrls seeds dedup from the expired log, under the key the scanner looks up')
+  : fail(`the expired log does not seed dedup — pruned dead URLs will come back: ${[DEAD, ...DEAD_ELSEWHERE].filter((url) => !isOfferSeen({ url }, seededSeen)).join(', ')}`);
 
 String(loadSeenUrls).includes('expiredLogText')
   ? pass('loadSeenUrls reads the expired log into that source')
