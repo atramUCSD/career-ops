@@ -30,6 +30,15 @@ const cases = [
   ['Must be able to obtain and maintain an active Top Secret clearance.', 'ts_sci_obtainable'],
   ['Must be able to obtain and maintain a Top Secret clearance.', 'ts_sci_obtainable'],
   ['Must be able to obtain a Secret clearance, with an active TS/SCI required.', 'ts_sci'],
+  // Eligibility asked, not a clearance held: passes like a sponsored one.
+  ['Must be eligible for a TS/SCI clearance.', 'ts_sci_obtainable'],
+  ['Candidates must be TS/SCI eligible.', 'ts_sci_obtainable'],
+  ['US citizenship and eligibility for TS/SCI access required.', 'ts_sci_obtainable'],
+  ['Must hold an active Secret clearance and be eligible for TS/SCI.', 'ts_sci_obtainable'],
+  // ...unless it must be active or current, or the phrase is about something else.
+  ['Must have current TS/SCI eligibility.', 'ts_sci'],
+  ['Must be eligible for an active TS/SCI.', 'ts_sci'],
+  ['US citizens eligible for remote work, TS/SCI required.', 'ts_sci'],
   // Secret tier.
   ['UI/UX Developer / Active Secret', 'secret'],
   ['An active Secret security clearance is required.', 'secret'],

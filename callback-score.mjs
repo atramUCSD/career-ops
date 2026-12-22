@@ -463,7 +463,7 @@ export function buildScorer({ profile = {}, lanes = [], rows = [], history = [],
       const sponsored = f.clearance === 'ts_sci_obtainable';
       const need = sponsored ? CLEARANCE_RANK.ts_sci : CLEARANCE_RANK[f.clearance] || 0;
       if (sponsored && rules.clearance < need) {
-        add('clearance', OBTAINABLE_CLEARANCE_MULT, 'TS/SCI to be obtained — sponsorable, not held');
+        add('clearance', OBTAINABLE_CLEARANCE_MULT, 'TS/SCI to be obtained or eligibility asked — not held, check the wording');
         fit *= OBTAINABLE_CLEARANCE_MULT;
       }
       if (need && rules.clearance >= need) {

@@ -186,13 +186,21 @@ const OBTAIN_BEFORE = new RegExp(String.raw`${OBTAIN}(?:\s+(?:and|&)\s+maintain)
 // The object matters: "TS/SCI (or willingness to obtain a CI poly)" still wants
 // the TS/SCI held.
 const OBTAIN_AFTER = new RegExp(String.raw`^[^;\n.]{0,40}(?:\bobtainable\b|${OBTAIN}\s+(?:one|it|such|this)\b)`, 'i');
+// "Eligible for a TS/SCI" and "TS/SCI eligible" ask for eligibility, not a
+// clearance held on day one (decided 2026-12-22). The level must follow the
+// phrase directly, so "eligible for remote work, TS/SCI required" still gates,
+// and so does an active or current one. "SCI eligibility" on its own is an
+// adjudication already held, and the TS pattern above keeps it a hard stop.
+const ELIGIBLE_BEFORE = /\beligib(?:le|ility)\s+for\s+(?:(?:an?|the|US|government|dod|access\s+to)\s+)*$/i;
+const ELIGIBLE_AFTER = /^\s*(?:clearance\s+)?eligib(?:le|ility)\b/i;
 
 /**
  * Clearance. Order is load-bearing: "Top Secret" contains "Secret", so the
  * hard-stop tier must be tested first or every TS/SCI req reads as a bonus.
  *
  * ts_sci means it must be held on day one. ts_sci_obtainable means the employer
- * sponsors it ("ability to obtain a TS/SCI"), which a Secret holder can meet.
+ * sponsors it ("ability to obtain a TS/SCI") or asks only for eligibility
+ * ("eligible for a TS/SCI"), which a Secret holder can meet.
  */
 export function clearanceIn(text) {
   // Two boilerplate blocks fire the naive patterns and must go first: the
@@ -207,8 +215,12 @@ export function clearanceIn(text) {
   // each counts only next to a clearance word.
   const TS = /\bts[\s\/-]+sci\b|top[- ]secret|\bsci\s+(?:eligib\w*|access|clearance|indoc\w*)|polygraph|\b(?:ci|fs|full[- ]scope|lifestyle|counter-?intelligence)\s+poly\b|\b(?:sci|clearance|secret)\s*(?:with|w\/?|\+|&|and)\s*(?:an?\s+)?(?:(?:ci|fs|full[- ]scope)\s+)?poly\b|special program access|\bsap\/par\b|\bpar\b access/gi;
   const named = [...t.matchAll(TS)];
-  const obtainable = x => OBTAIN_BEFORE.test(t.slice(Math.max(0, x.index - 160), x.index))
-    || OBTAIN_AFTER.test(t.slice(x.index + x[0].length, x.index + x[0].length + 90));
+  const obtainable = x => {
+    const before = t.slice(Math.max(0, x.index - 160), x.index);
+    const after = t.slice(x.index + x[0].length, x.index + x[0].length + 90);
+    return OBTAIN_BEFORE.test(before) || OBTAIN_AFTER.test(after) || ELIGIBLE_BEFORE.test(before)
+      || (ELIGIBLE_AFTER.test(after) && !/\b(?:active|current)\s+$/i.test(before));
+  };
   const m = named.find(x => !obtainable(x));
   if (!m && named.length) return 'ts_sci_obtainable';
   if (m) {
