@@ -10,6 +10,7 @@ import { coreProfileEnv, getProfilePath } from "@/lib/core/profile-path.mjs";
 import { portalsConfigPath as resolvePortalsPath } from "@/lib/portals-config.mjs";
 import { readTrackerFile, resolveTrackerPath, trackerLinkDirs } from "@/lib/core/tracker-files.mjs";
 import { cachedFileValue } from "@/lib/stat-file-cache.mjs";
+import { parseJdFactsPay } from "@/lib/jd-facts-pay.mjs";
 import { resolveCodeRoot, resolveRootScript } from "@/lib/core/code-root.mjs";
 import { resolveEvalModeFiles } from "@/lib/core/eval-mode-files.mjs";
 import { carriesSampleEmail } from "@/lib/sample-profile.mjs";
@@ -276,10 +277,23 @@ export function readInbox(
   // jobs through as-is, so a caller editing one would edit the cache.
   const root = userRoot();
   const reportUrls = linkedReportUrlReader(root);
+  const pay = describedPay(root);
   return reconcileInbox(
-    jobs.map((job) => ({ ...job })),
+    jobs.map((job) => ({ ...job, compensation: job.compensation ?? pay.get(job.url) })),
     applications.map((app) => ({ url: app.url, reportUrls: reportUrls(app) })),
   );
+}
+
+/** Pay read from each posting's cached description (lib/jd-facts-pay.mjs).
+ *  Optional enrichment: an unreadable facts file shows no extra pay rather
+ *  than taking the inbox down. */
+function describedPay(root: string): Map<string, string> {
+  try {
+    return cachedFileValue(path.join(root, "data", "jd-facts.tsv"), "described-pay", parseJdFactsPay) ?? new Map();
+  } catch (err) {
+    console.warn(`[career-ops] data/jd-facts.tsv could not be read, so no pay is filled from descriptions: ${(err as Error).message}`);
+    return new Map();
+  }
 }
 
 const warnedReports = new Set<string>();
