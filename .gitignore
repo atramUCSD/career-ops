@@ -340,3 +340,6 @@ buildlist-*.yml.progress.json
 # sees it. Must stay after the ignore rule above; Git applies the last match (#4128).
 !config/local-paths.txt
 
+
+# Fork: the names, emails and numbers scripts/prepush-guard.mjs refuses to push.
+config/private-strings.txt

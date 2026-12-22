@@ -1,0 +1,4 @@
+#!/bin/sh
+# Privacy guard before a push to the public fork (scripts/prepush-guard.mjs).
+# Enable once per clone: git config core.hooksPath .githooks
+exec node "$(git rev-parse --show-toplevel)/scripts/prepush-guard.mjs" "$@"
