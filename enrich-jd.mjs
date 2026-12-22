@@ -300,6 +300,9 @@ export function yoeBranches(text) {
   while ((m = re.exec(text))) {
     const years = Number(m[1]);
     if (!Number.isFinite(years) || years < 1 || years > 30) continue;
+    // "at least 18 years of age", "a 25 years old company", "founded 20 years
+    // ago": a count of years that is not experience.
+    if (/^\s*(?:of\s+age|old|ago)\b/i.test(text.slice(re.lastIndex, re.lastIndex + 12))) continue;
     // The NEAREST degree word to the left wins. "BS+14 OR MS+12 OR PhD+9"
     // puts three degree words in one window; taking the first would file the
     // PhD branch's 9 years under the bachelor's branch and gate the row on a
