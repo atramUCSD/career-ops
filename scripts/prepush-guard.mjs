@@ -101,7 +101,13 @@ export function revsForPush(line) {
   return remoteSha && !ZERO.test(remoteSha) ? [localSha, `^${remoteSha}`, "--not", "--remotes"] : [localSha, "--not", "--remotes"];
 }
 
+const USAGE = "usage: node scripts/prepush-guard.mjs [--ref <branch> | --range <a..b>]\n       (as .githooks/pre-push, git's push lines on stdin)";
+
 function main(argv) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log(USAGE);
+    return 0;
+  }
   const cwd = git(["rev-parse", "--show-toplevel"]).trim();
   const strings = privateStrings(cwd);
   const runs = [];
