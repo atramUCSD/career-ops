@@ -3336,15 +3336,16 @@ export function companyRoleDedupKey(company, role, canonicalize = defaultCompany
 }
 
 /**
- * The location a posting contributes to its company+role key: none when the URL
+ * The location a posting's company+role key is MATCHED with: none when the URL
  * is on LinkedIn or another multi-employer board (`isAggregatorUrl`).
  *
  * A board copy's location is the board's own wording, not the employer's.
  * LinkedIn lists one Cisco req under San Jose and again under San Francisco with
- * a second id, and a repost names a metro where the employer names a city, so
- * the copies never shared a located key. With no location the copy seeds and
- * matches the bare key, which covers every city of the role. Two employer URLs
- * keep their locations and stay two postings.
+ * a second id, so the copies never shared a located key. Matched without a
+ * location, a copy hits any located row of the role (matchesSeenCompanyRole).
+ * It is still RECORDED with its location (collectSeenCompanyRoles, and the
+ * scan's seedKey), so it does not hold back the employer's own posting in
+ * another city. Two employer URLs keep their locations and stay two postings.
  *
  * @param {unknown} url - The posting's URL.
  * @param {unknown} location - The location recorded with it.
@@ -3732,7 +3733,7 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // wildcard and no city variant of it can resurface.
   for (const row of trackerRoleRows(applicationsText)) {
     const attributes = attributesFor(row.url);
-    add(row.company, row.role, dedupLocationOf(row.url, row.location),
+    add(row.company, row.role, row.location,
       requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributes.requisitionId }),
       languageFormsForDedup(attributes.language));
   }
@@ -3756,7 +3757,7 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
     if (status !== 'added') continue;
     if ((lastExpiredAt.get(seenJobKey(row.url.trim())) ?? -1) > i) continue;
     if (!shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy)) continue;
-    add(row.company, row.title, dedupLocationOf(row.url, row.location),
+    add(row.company, row.title, row.location,
       requisitionIdsForDedup({ url: row.url, requisitionId: row.requisition_id }),
       languageFormsForDedup(row.language));
   }
@@ -3791,7 +3792,7 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
     if (requisition.length === 0 && typeof postingUrl === 'string' && postingUrl && !recordedInHistory(postingUrl)) {
       requisition = [UNRECORDED_REQUISITION];
     }
-    add(pair.company, pair.role, dedupLocationOf(postingUrl, pair.location), requisition,
+    add(pair.company, pair.role, pair.location, requisition,
       languageFormsForDedup(attributes.language));
   }
 
@@ -6576,6 +6577,12 @@ async function main() {
           : (dedupIncludeLocation
             ? companyRoleDedupKey(job.company, job.title, canonicalizeCompany, dedupLocationOf(offerPostingUrl(job) || job.url, job.location))
             : baseKey);
+        // A board copy is matched without its city but recorded with it: it
+        // stands for the role's other cities on the boards, not for an employer
+        // posting somewhere else (dedupLocationOf).
+        const seedKey = key !== null && dedupIncludeLocation && key === baseKey
+          ? companyRoleDedupKey(job.company, job.title, canonicalizeCompany, job.location)
+          : key;
         const requisition = requisitionIdsForDedup({ url: job.url, text: job.title, requisitionId: job.requisitionId });
         // The Map: a copy of a role kept this scan (one posting per country)
         // adds its place to that offer before the dedup below drops it.
@@ -6636,10 +6643,10 @@ async function main() {
         markOfferSeen(job, seenUrls, { includeIdentity: !verify });
         recordUrlVariant(seenUrlVariants, dedupUrl, language, job.title);
         if (key !== null && !verify) {
-          seenCompanyRoles.add(key);
-          recordForms(seenCompanyRoleRequisitions, key, requisition);
-          recordLanguages(seenCompanyRoleLanguages, key, requisition, language);
-          if (key !== baseKey) {
+          seenCompanyRoles.add(seedKey);
+          recordForms(seenCompanyRoleRequisitions, seedKey, requisition);
+          recordLanguages(seenCompanyRoleLanguages, seedKey, requisition, language);
+          if (seedKey !== baseKey) {
             recordForms(locatedRequisitionsByBase, baseKey, requisition);
             recordLanguages(locatedLanguagesByBase, baseKey, requisition, language);
           }
@@ -6667,7 +6674,7 @@ async function main() {
         urlStat.set(offerForVerification.url, st);
         st.passed++;
         if (verify) verifyDedupKeys.set(offerForVerification, {
-          key, baseKey, requisition, language, newLanguageVersion,
+          key, seedKey, baseKey, requisition, language, newLanguageVersion,
         });
       }
       };
@@ -6876,10 +6883,11 @@ async function main() {
         continue;
       }
       if (keys?.key !== null && keys?.key !== undefined) {
-        seenCompanyRoles.add(keys.key);
-        recordForms(seenCompanyRoleRequisitions, keys.key, keys.requisition);
-        recordLanguages(seenCompanyRoleLanguages, keys.key, keys.requisition, keys.language);
-        if (keys.key !== keys.baseKey) {
+        const seedKey = keys.seedKey ?? keys.key;
+        seenCompanyRoles.add(seedKey);
+        recordForms(seenCompanyRoleRequisitions, seedKey, keys.requisition);
+        recordLanguages(seenCompanyRoleLanguages, seedKey, keys.requisition, keys.language);
+        if (seedKey !== keys.baseKey) {
           recordForms(locatedRequisitionsByBase, keys.baseKey, keys.requisition);
           recordLanguages(locatedLanguagesByBase, keys.baseKey, keys.requisition, keys.language);
         }

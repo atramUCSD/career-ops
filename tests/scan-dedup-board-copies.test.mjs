@@ -1,6 +1,7 @@
 // With location in the company+role key, LinkedIn's two ids for one Cisco req
 // (San Jose and San Francisco) were two pipeline rows. A copy on a multi-employer
-// board now takes no location into the key; employer URLs still do.
+// board is now matched without its location, but recorded with it, so it does
+// not hold back the employer's own posting in another city.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -26,9 +27,10 @@ function isDuplicate(seenUrl, seenLocation, url, location) {
   }, requisitionIdsForDedup({ url, text: ROLE }));
 }
 
-test('location is ignored when either side is on a multi-employer board', () => {
+test('a board copy matches the role in any city; an employer posting elsewhere is not its copy', () => {
   assert.equal(isDuplicate(LI(4503347283), 'San Jose, CA', LI(4503335773), 'San Francisco, CA'), true, 'LinkedIn against LinkedIn');
-  assert.equal(isDuplicate(LI(4503347283), 'San Jose, CA', EMPLOYER(1), 'San Francisco, CA'), true, 'LinkedIn seen first');
+  assert.equal(isDuplicate(LI(4503347283), 'San Jose, CA', EMPLOYER(1), 'San Francisco, CA'), false, 'LinkedIn seen first, employer in another city');
+  assert.equal(isDuplicate(LI(4503347283), 'San Jose, CA', EMPLOYER(1), 'San Jose, CA'), true, 'LinkedIn seen first, employer in the same city');
   assert.equal(isDuplicate(EMPLOYER(1), 'San Jose, CA', LI(4503335773), 'San Francisco, CA'), true, 'employer seen first');
   assert.equal(isDuplicate(EMPLOYER(1), 'San Jose, CA', 'https://www.biospace.com/job/1/x', 'Bay Area'), true, 'biospace.com is a listed reposter');
   assert.ok(loadAggregatorDomains().has('biospace.com'));
@@ -57,7 +59,7 @@ test('a row prune moved out does not hold back a later req; an evaluated or open
   }
 });
 
-test('a scan keeps one Cisco row and both employer rows', () => {
+test('a scan keeps one LinkedIn Cisco row, the Cisco employer row elsewhere, and both Acme rows', () => {
   const dir = mkdtempSync(join(tmpdir(), 'scan-board-copies-'));
   try {
     mkdirSync(join(dir, 'data'));
@@ -76,7 +78,8 @@ tracked_companies:
 `);
     execFileSync(NODE, [join(ROOT, 'scan.mjs')], { cwd: dir, env: { ...process.env, CAREER_OPS_ROOT: dir, CAREER_OPS_PORTALS: join(dir, 'portals.yml') }, stdio: 'pipe' });
     const rows = readFileSync(join(dir, 'data', 'pipeline.md'), 'utf-8').split('\n').filter(l => l.startsWith('- [ ]'));
-    assert.equal(rows.filter(l => l.includes('| Cisco |')).length, 1);
+    assert.equal(rows.filter(l => l.includes('| Cisco |') && l.includes('linkedin.com')).length, 1);
+    assert.equal(rows.filter(l => l.includes('| Cisco |') && l.includes('careers.example.com')).length, 1);
     assert.equal(rows.filter(l => l.includes('| Acme |')).length, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
