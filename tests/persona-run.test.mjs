@@ -56,8 +56,9 @@ test('read: the committed facts are what enrich-jd extracts from the cached desc
   assert.deepEqual([delta.comp_low, delta.comp_high], ['150000', '180000'], 'the "$85/hour" contract rate is not annual comp');
   assert.equal(got.get('https://x.test/epsilon/5').yoe, '3', '"3-5 years" floors at 3');
 
-  // A row with no cached text is recorded unread, and the skipped host not at all.
-  assert.equal(got.get('https://jobs.lever.co/beta/2').ok, '0');
+  // Reparse is offline, so a row with no cached text stays unrecorded for a
+  // later fetch (ok=0 would retire it), and the skipped host is not recorded.
+  assert.ok(!got.has('https://jobs.lever.co/beta/2'), 'never read, so not recorded');
   assert.ok(!got.has('https://www.linkedin.com/jobs/view/8'), '--skip linkedin.com');
 });
 
