@@ -197,13 +197,17 @@ function slug(s) {
 export function backfillTsvRow({ num, date, company, role, url }) {
   const n = String(num).padStart(3, "0");
   const s = slug(company);
-  const line = [
+  // merge-tracker refuses a headerless addition (modes/_tracker-tsv.md), and it
+  // reports the refusal as a skip with exit 0.
+  const line = `${BACKFILL_TSV_HEADER}\n` + [
     n, date, cell(company), cell(role), "Evaluated", "N/A", "❌",
     `[${n}](reports/${n}-${s}-${date}.md)`,
     "prepared from web; no evaluation yet", cell(url),
   ].join("\t") + "\n";
   return { line, fileName: `${n}-${s}.tsv` };
 }
+
+export const BACKFILL_TSV_HEADER = ["num", "date", "company", "role", "status", "score", "pdf", "report", "notes", "url"].join("\t");
 
 /**
  * The headless tailor-worker prompt — the pdf arm's CONTENT rules (modeled on
@@ -461,15 +465,20 @@ export async function runPrepareBatch(deps) {
       // Backfill rows land through the ONLY row-adding path: TSV + merge-tracker.
       // merge-tracker reads CAREER_OPS_ADDITIONS when a profile sets it.
       const dir = baseEnv.CAREER_OPS_ADDITIONS || path.join(root, "batch", "tracker-additions");
+      const files = new Map();
       for (const item of toBackfill) {
         const { line, fileName } = backfillTsvRow({ num: item.reportNum, date: today, company: item.company, role: item.role, url: item.url });
         atomicWrite(path.join(dir, fileName), line);
+        files.set(item, path.join(dir, fileName));
       }
       const merge = await runNodeScript({ spawnFn, execPath, args: [rootScript("merge-tracker")], cwd: codeRoot, env: baseEnv });
-      if (merge.code !== 0) {
-        const range = nums.length === 1 ? String(nums[0]) : `${nums[0]}-${nums[nums.length - 1]}`;
-        await runNodeScript({ spawnFn, execPath, args: [rootScript("reserve-report-num"), "--release", range], cwd: codeRoot, env: baseEnv });
-        for (const item of toBackfill) { item.reportNum = null; failItem(item, "Backfilling the tracker row failed (merge-tracker error)."); }
+      // merge-tracker moves a merged file out and leaves a skipped one in place,
+      // exiting 0 either way: a file still there was not merged.
+      const failed = merge.code !== 0 ? toBackfill : toBackfill.filter((item) => fs.existsSync(files.get(item)));
+      for (const item of failed) {
+        await runNodeScript({ spawnFn, execPath, args: [rootScript("reserve-report-num"), "--release", String(item.reportNum)], cwd: codeRoot, env: baseEnv });
+        item.reportNum = null;
+        failItem(item, merge.code !== 0 ? "Backfilling the tracker row failed (merge-tracker error)." : "merge-tracker skipped the tracker row for this application.");
       }
     }
   }

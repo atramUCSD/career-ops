@@ -21,6 +21,7 @@ import {
   indexReportsByUrl,
   resolvePrepareItems,
   backfillTsvRow,
+  BACKFILL_TSV_HEADER,
   buildTailorPrompt,
   prepareStateFile,
   readPrepareState,
@@ -138,10 +139,13 @@ test("resolvePrepareItems: report hit / inbox backfill / prior-state reuse / unr
   assert.equal(items[1].company, "Beta"); // from the inbox row
 });
 
-test("backfillTsvRow is a 10-column Evaluated row with an N/A score sentinel", () => {
+test("backfillTsvRow is a headed 10-column Evaluated row with an N/A score sentinel", () => {
   const { line, fileName } = backfillTsvRow({ num: 7, date: "2026-08-28", company: "Acme|Co", role: "Dev\tOps", url: "https://x.test/1" });
   assert.equal(fileName, "007-acme-co.tsv");
-  const cols = line.trimEnd().split("\t");
+  const [header, row, ...rest] = line.trimEnd().split("\n");
+  assert.equal(header, "num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\turl");
+  assert.equal(rest.length, 0, "exactly one data row");
+  const cols = row.split("\t");
   assert.equal(cols.length, 10);
   assert.deepEqual(cols.slice(0, 7), ["007", "2026-08-28", "Acme Co", "Dev Ops", "Evaluated", "N/A", "❌"]);
   assert.equal(cols[7], "[007](reports/007-acme-co-2026-08-28.md)");
@@ -248,9 +252,18 @@ function batchHarness({ root, workerExitCode = 0, workerWrites = true, scripts =
     calls.scripts.push([script, ...args.slice(1)]);
     const spec = scripts[script] ?? {};
     // A render now counts as delivered only when the final PDF actually changes on disk.
+    // merge-tracker moves a merged addition into merged/ and leaves a skipped one.
+    const additions = path.join(root, "batch", "tracker-additions");
+    const merged = () => {
+      if (!fs.existsSync(additions)) return;
+      fs.mkdirSync(path.join(additions, "merged"), { recursive: true });
+      for (const f of fs.readdirSync(additions).filter((n) => n.endsWith(".tsv"))) fs.renameSync(path.join(additions, f), path.join(additions, "merged", f));
+    };
     const body = script === "generate-pdf" && (spec.exitCode ?? 0) === 0
       ? () => { fs.mkdirSync(path.dirname(String(args[2])), { recursive: true }); fs.writeFileSync(String(args[2]), "%PDF"); }
-      : null;
+      : script === "merge-tracker" && (spec.exitCode ?? 0) === 0 && !spec.skips
+        ? merged
+        : null;
     return fakeChild({ stdoutLines: spec.stdoutLines ?? [], exitCode: spec.exitCode ?? 0, body });
   };
   const spawnWorker = (bin, args) => {
@@ -450,9 +463,11 @@ test("runPrepareBatch backfills an inbox-only item: reserve → TSV → merge �
     assert.deepEqual(names, ["reserve-report-num", "merge-tracker", "generate-pdf", "mark-pdf-ready", "set-status"]);
     assert.deepEqual(harness.calls.scripts[0].slice(1), ["--count", "1"]);
     // The backfill row landed through the ONLY row-adding path.
-    const tsv = fs.readFileSync(path.join(root, "batch", "tracker-additions", "007-gamma.tsv"), "utf8");
-    assert.equal(tsv.trimEnd().split("\t").length, 10);
-    assert.match(tsv, /\tEvaluated\t/);
+    const tsv = fs.readFileSync(path.join(root, "batch", "tracker-additions", "merged", "007-gamma.tsv"), "utf8");
+    const [header, row] = tsv.trimEnd().split("\n");
+    assert.equal(header, BACKFILL_TSV_HEADER);
+    assert.equal(row.split("\t").length, 10);
+    assert.match(row, /\tEvaluated\t/);
     // No report file → the worker is told to WebFetch the posting itself.
     assert.match(harness.calls.workers[0], /WebFetch/);
     assert.deepEqual(events.find((e) => e.type === "item"), { type: "item", url: "https://x.test/jobs/9", report: "007", status: "prepared" });
@@ -482,6 +497,30 @@ test("runPrepareBatch releases reserved numbers when merge-tracker fails", async
     assert.deepEqual(reserveCalls[1].slice(1), ["--release", "7"]);
     assert.equal(events.find((e) => e.type === "item").status, "failed");
     assert.equal(harness.calls.workers.length, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("runPrepareBatch fails an item and releases its number when merge-tracker skips its row", async () => {
+  const root = tmpRoot();
+  try {
+    const harness = batchHarness({
+      root,
+      scripts: { ...stampOk, "reserve-report-num": { stdoutLines: ["007"] }, "merge-tracker": { skips: true } },
+    });
+    const events = await runBatch({
+      root,
+      urls: ["https://x.test/jobs/9"],
+      inbox: [{ url: "https://x.test/jobs/9", company: "Gamma", role: "Dev" }],
+      harness,
+    });
+    const reserveCalls = harness.calls.scripts.filter((c) => c[0] === "reserve-report-num");
+    assert.deepEqual(reserveCalls[1].slice(1), ["--release", "7"]);
+    const item = events.find((e) => e.type === "item");
+    assert.equal(item.status, "failed");
+    assert.match(item.error, /skipped/);
+    assert.equal(harness.calls.workers.length, 0, "no tailor run is spent");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
