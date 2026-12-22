@@ -282,7 +282,15 @@ async function main() {
   // ── Stage 1: discover ─────────────────────────────────────────────────────
   if (hasFlag(args, '--scan')) {
     console.log('\n▸ stage 1 — discover');
-    runNode('scan.mjs', since ? ['--since', String(since)] : [], { dryRun, label: 'scan' });
+    const scanStatus = runNode('scan.mjs', since ? ['--since', String(since)] : [], { dryRun, label: 'scan' });
+    // Every scan failure exits non-zero (2: no board could be read). The runner
+    // mails only after a clean swarm, and a mail now would read as a quiet day,
+    // so stop here with 2, which it does not carry on from as it does 3 and 4.
+    if (scanStatus) {
+      console.error(`   ❌ scan.mjs exited ${scanStatus}, so liveness, prune and the plan were skipped`);
+      process.exitCode = 2;
+      return;
+    }
   }
 
   // ── Stage 2: liveness (zero tokens, no browser) ───────────────────────────
