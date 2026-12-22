@@ -344,11 +344,16 @@ export function degreeIn(text, branches = []) {
  */
 export function compIn(text) {
   const nums = [];
-  const re = /\$\s?(\d{2,3})(?:,(\d{3})|\s?[kK])\b/g;
+  // The top of a range often drops its "$" ("$150,000-175,000"), so it is read
+  // with the bottom; read alone it was lost, and the ceiling came out as $150K.
+  const amount = String.raw`(\d{2,3})(?:,(\d{3})|\s?[kK])\b`;
+  const re = new RegExp(String.raw`\$\s?${amount}(?:\s*(?:-|–|—|to)\s*\$?\s?${amount})?`, 'g');
+  const value = (head, tail) => (tail ? Number(`${head}${tail}`) : Number(head) * 1000);
   let m;
   while ((m = re.exec(text))) {
-    const n = m[2] ? Number(`${m[1]}${m[2]}`) : Number(m[1]) * 1000;
-    if (n >= 40_000 && n <= 800_000) nums.push(n);
+    for (const n of [value(m[1], m[2]), m[3] ? value(m[3], m[4]) : NaN]) {
+      if (n >= 40_000 && n <= 800_000) nums.push(n);
+    }
   }
   if (!nums.length) return { low: null, high: null };
   return { low: Math.min(...nums), high: Math.max(...nums) };
