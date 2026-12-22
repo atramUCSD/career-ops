@@ -260,6 +260,22 @@ linked.includes('href="http://127.0.0.1:3000/pipeline"') && linked.includes('hre
     : fail(`fold in mail: fresh ${run.counts.fresh}/${later.counts.fresh}`);
 }
 
+// A weak copy seen earlier, below the floor and so never mailed, does not hide
+// a strong posting of the same role. C++ and C# do not fold together.
+{
+  const { repostKey } = await import('../notify-email.mjs');
+  const weak = row({ u: 'https://www.linkedin.com/jobs/view/1', c: 'Acme', t: 'Firmware Engineer', cb: 41 });
+  const strong = row({ u: 'https://boards.greenhouse.io/acme/jobs/2', c: 'Acme', t: 'Firmware Engineer', cb: 64 });
+  const root3 = mkdtempSync(join(tmpdir(), 'notify-fold3-'));
+  mkdirSync(join(root3, 'data'));
+  writeFileSync(join(root3, 'data/alert-state.json'), JSON.stringify({ seen: [weak.u], strong: [], expired: 0, lastRun: null }));
+  const r3 = composeRun({ root: root3, tailnet: '', cfg: { ...DEFAULTS, to: 'me@example.com', min_match: 42 }, model: { rows: [weak, strong], expired: { count: 0 } }, now: new Date('2026-12-19T15:12:00Z') });
+  rmSync(root3, { recursive: true, force: true });
+  r3.counts.fresh === 1 && repostKey({ c: 'Acme', t: 'C++ Engineer' }) !== repostKey({ c: 'Acme', t: 'C# Engineer' })
+    ? pass('a weak copy never mailed does not hide a strong posting; C++ and C# stay apart')
+    : fail(`weak copy: fresh ${r3.counts.fresh}`);
+}
+
 {
   const root = mkdtempSync(join(tmpdir(), 'notify-cfg-'));
   mkdirSync(join(root, 'config'));

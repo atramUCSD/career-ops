@@ -164,7 +164,8 @@ export const RUN_SNAPSHOTS = 14;
 /** `href` with run=<id> added, so the dashboard knows which mail it came from. */
 export const withRun = (href, run) => (run ? `${href}${href.includes('?') ? '&' : '?'}run=${encodeURIComponent(run)}` : href);
 
-const foldText = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// + and # stay: "C++ Engineer" and "C# Engineer" are two roles.
+const foldText = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim();
 
 /** Company and title, normalised; a row missing either keys on its own URL, so blanks never fold together. */
 export function repostKey(r) {
@@ -619,9 +620,12 @@ export function composeRun({ root = ROOT, now = new Date(), cfg = null, model = 
   const diff = diffRows(m.rows, state, config);
   const { nextSeen, nextStrong } = diff;
   // A repost of a role a mail already carried (same company and title, another
-  // URL, usually an aggregator's) is not news; it is still marked seen.
+  // URL, usually an aggregator's) is not news; it is still marked seen. Only a
+  // row at or above the floor was carried: a weak copy seen earlier must not
+  // hide a strong posting of the same role.
   const seenBefore = new Set(state.seen);
-  const known = new Set(m.rows.filter(r => seenBefore.has(r.u)).map(repostKey));
+  const floor = config.min_match || config.min_reply_odds || 0;
+  const known = new Set(m.rows.filter(r => seenBefore.has(r.u) && r.cb >= floor).map(repostKey));
   const fresh = foldReposts(diff.fresh.filter(r => !known.has(repostKey(r))));
   const upgraded = foldReposts(diff.upgraded);
   // Newly confirmed-expired postings. Only this wakes a quiet run; the subject's
