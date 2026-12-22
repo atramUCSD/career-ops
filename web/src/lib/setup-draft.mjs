@@ -140,6 +140,29 @@ export function leaves(prefix, obj) {
 }
 
 /**
+ * The title negatives a seeded portals.yml keeps, or null to leave them. The
+ * shipped example's negatives were written for its sample search ("Embedded",
+ * "Firmware", "iOS", "Ruby"), so each one that would veto one of the user's own
+ * roles goes; the generic ones ("Junior", "Intern") stay. A draft that sets its
+ * own negatives is left alone.
+ *
+ * @param {Record<string, any>} current the shipped example as plain data
+ * @param {{ positive?: string[], negative?: string[] } | undefined} titleFilter from the checked draft
+ * @returns {string[] | null}
+ */
+function seededNegatives(current, titleFilter) {
+  const negative = current?.title_filter?.negative;
+  if (!titleFilter?.positive?.length || titleFilter.negative !== undefined || !Array.isArray(negative)) return null;
+  const fold = (s) => String(s).toLowerCase().replace(/^(?:word|stem):/, "").replace(/[\s\-\u2010-\u2015\u2212]+/g, " ").trim();
+  const roles = titleFilter.positive.map(fold);
+  const kept = negative.filter((n) => {
+    const k = fold(n);
+    return !k || !roles.some((r) => r.includes(k) || k.includes(r));
+  });
+  return kept.length === negative.length ? null : kept;
+}
+
+/**
  * The setIn edits a checked draft makes to one YAML file, planned against that
  * file's current contents. Company toggles and lanes address list items by
  * index, so apply re-plans inside the file's lock.
@@ -154,6 +177,8 @@ export function yamlEdits(target, checked, current, seeded = false) {
   switch (target) {
     case "portals": {
       const edits = leaves([], checked.portals ?? {});
+      const negative = seeded ? seededNegatives(current, checked.portals?.title_filter) : null;
+      if (negative) edits.push([["title_filter", "negative"], negative]);
       const { enable = [], disable = [] } = checked.companies ?? {};
       if (!enable.length && !disable.length) return { edits };
       const toggles = companyToggles(current, { enable, disable });

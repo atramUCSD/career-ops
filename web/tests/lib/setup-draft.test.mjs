@@ -90,6 +90,18 @@ test("yamlEdits plans company toggles and lanes against the current file", () =>
   assert.match(yamlEdits("personalization", {}, {}).error, /not a YAML target/);
 });
 
+test("a seeded portals.yml drops the example's negatives that veto the user's roles", () => {
+  const example = YAML.parse(fs.readFileSync(new URL("../../../templates/portals.example.yml", import.meta.url), "utf8"));
+  const { checked } = checkDraft({ portals: { roles: ["Embedded Software Engineer", "iOS Developer"] } });
+  const edit = yamlEdits("portals", checked, example, true).edits.find(([p]) => p.join(".") === "title_filter.negative");
+  assert.ok(edit, "the negatives are rewritten");
+  for (const gone of ["Embedded", "iOS"]) assert.ok(!edit[1].includes(gone), gone);
+  for (const kept of ["Junior", "Blockchain"]) assert.ok(edit[1].includes(kept), kept);
+  assert.equal(edit[1].length, example.title_filter.negative.length - 2);
+  // An existing file is the user's own: its negatives are left alone.
+  assert.ok(!yamlEdits("portals", checked, example, false).edits.some(([p]) => p.join(".") === "title_filter.negative"));
+});
+
 test("a seeded profile drops the example person; the user's own answers win", () => {
   const file = new URL("../../../config/profile.example.yml", import.meta.url);
   const src = fs.readFileSync(file, "utf8");
