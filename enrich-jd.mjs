@@ -823,7 +823,8 @@ function selfTest() {
   assert(b.some(x => x.degree === 'bachelor' && x.years === 14), 'BS branch');
   assert(b.some(x => x.degree === 'phd' && x.years === 9), 'PhD branch');
   assert(yoeFloor(b) === 12, `best satisfiable branch is MS+12, got ${yoeFloor(b)}`);
-  assert(clearanceIn(ngc) === 'ts_sci', 'TS/SCI beats the bare Secret mention');
+  // Eligibility asked for passes as obtainable (2476dfef1), and still outranks the Secret it requires.
+  assert(clearanceIn(ngc) === 'ts_sci_obtainable', 'TS/SCI eligibility beats the bare Secret mention');
   assert(clearanceIn('Active Secret clearance required') === 'secret', 'plain Secret');
   assert(clearanceIn('No clearance needed') === 'none', 'no clearance');
   // Required, ability to obtain, not required.
