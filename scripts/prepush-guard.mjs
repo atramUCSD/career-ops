@@ -7,11 +7,12 @@
  *     config/alerts.yml, portals.yml, .env*, data/, reports/, output/, jds/,
  *     interview-prep/, profiles/ other than profiles/example/)
  *   - leaves .claude/settings.json with an allow rule that reads any file
- *   - adds a line, or has a commit message, containing a string from the
- *     gitignored config/private-strings.txt (one per line, # comments)
- *   - adds a line that looks like a credential
+ *   - adds a line or a file name, or has a commit message, containing a string
+ *     from the gitignored config/private-strings.txt (one per line, # comments)
+ *   - adds a line that looks like a credential or a Cloudflare account ID
+ * It also refuses when config/private-strings.txt is missing or empty.
  *
- * As a hook (.githooks/pre-push, enabled with `git config core.hooksPath .githooks`)
+ * As a hook (.githooks/pre-push, enabled with `git config core.hooksPath <full path>/.githooks`)
  * it reads git's "<local ref> <local sha> <remote ref> <remote sha>" lines on
  * stdin. By hand:
  *   node scripts/prepush-guard.mjs --ref feat/x       commits on feat/x not on any remote
@@ -19,7 +20,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isMainModule } from "../lib/is-main-module.mjs";
 
 const ZERO = /^0+$/;
@@ -31,6 +32,10 @@ const CREDENTIAL = [
   ["a GitHub token", /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/],
   ["an AWS access key", /\bAKIA[0-9A-Z]{16}\b/],
   ["a Cloudflare client secret", /\b(?:CF_ACCESS_CLIENT_SECRET|cf-access-client-secret)\s*[:=]\s*["']?[A-Za-z0-9]{32,}/i],
+  ["a bearer token", /\bBearer\s+[A-Za-z0-9._~+/-]{24,}/],
+  ["a Cloudflare database ID", /\bdatabase_id["']?\s*[:=]\s*["']?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i],
+  ["an Access audience tag", /\b\w*AUD["']?\s*[:=]\s*["']?[0-9a-f]{64}\b/i],
+  ["an Access team domain", /\b[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com\b/i],
   ["a private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
 ];
 // An allow rule that reads everything: Read(**), Read(//**), Read(~/**), Read(C:/**) and the like.
@@ -66,15 +71,23 @@ export function scan(revs, { cwd, strings, tip }) {
     const msg = git(["log", "-1", "--format=%B", c], cwd);
     for (const s of strings) if (s.re.test(msg)) findings.push(`${short}: the commit message contains a private string ("${s.text}")`);
     // -m: a merge's own changes count too; --first-parent keeps it to what the merge brought in.
-    const out = git(["show", "-m", "--first-parent", "--format=", "--unified=0", "--no-color", "--diff-filter=AMR", c], cwd);
+    const show = ["show", "-m", "--first-parent", "--format=", "--diff-filter=ACMRT"];
+    // Paths come from their own list: a binary file or a pure rename has no +++ line, and -z leaves names unquoted.
+    for (const path of git([...show, "--name-only", "-z", c], cwd).split("\0").filter(Boolean)) {
+      if (USER_LAYER.test(path)) findings.push(`${short}: ${path} is a user-layer file`);
+      for (const s of strings) if (s.re.test(path)) findings.push(`${short}: the file name ${path} contains a private string ("${s.text}")`);
+    }
+    const out = git([...show, "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", c], cwd);
     let file = "";
+    let inHunk = false; // an added line can itself start with "++ ", so "+++ " is a header only outside a hunk
     for (const line of out.split("\n")) {
-      if (line.startsWith("+++ ")) {
-        file = line.replace(/^\+\+\+ (?:b\/)?/, "");
-        if (USER_LAYER.test(file)) findings.push(`${short}: ${file} is a user-layer file`);
+      if (line.startsWith("diff --git ")) inHunk = false;
+      else if (line.startsWith("@@ ")) inHunk = true;
+      if (!inHunk) {
+        if (line.startsWith("+++ ")) file = line.replace(/^\+\+\+ (?:b\/)?/, "").trimEnd();
         continue;
       }
-      if (!line.startsWith("+") || line.startsWith("+++")) continue;
+      if (!line.startsWith("+")) continue;
       const added = line.slice(1);
       for (const s of strings) if (s.re.test(added)) findings.push(`${short}: ${file} adds a private string ("${s.text}")`);
       for (const [what, re] of CREDENTIAL) if (re.test(added)) findings.push(`${short}: ${file} adds what looks like ${what}`);
@@ -109,7 +122,9 @@ function main(argv) {
     return 0;
   }
   const cwd = git(["rev-parse", "--show-toplevel"]).trim();
-  const strings = privateStrings(cwd);
+  // A linked worktree has no copy of the gitignored list, so the main checkout's is used there.
+  const own = privateStrings(cwd);
+  const strings = own.length ? own : privateStrings(dirname(git(["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim()));
   const runs = [];
   const at = (flag) => argv[argv.indexOf(flag) + 1];
   if (argv.includes("--ref")) runs.push({ revs: [at("--ref"), "--not", "--remotes"], tip: at("--ref") });
@@ -121,7 +136,11 @@ function main(argv) {
       if (revs) runs.push({ revs, tip: revs[0] });
     }
   }
-  if (!strings.length) console.error("prepush-guard: config/private-strings.txt is missing or empty, so no private-string check ran.");
+  if (!runs.length) return 0;
+  if (!strings.length) {
+    console.error("prepush-guard: refusing the push: config/private-strings.txt is missing or empty, so private strings cannot be checked.");
+    return 1;
+  }
   const findings = runs.flatMap((r) => scan(r.revs, { cwd, strings, tip: r.tip }));
   if (!findings.length) return 0;
   console.error(`prepush-guard: refusing the push (${findings.length} finding${findings.length === 1 ? "" : "s"}):`);

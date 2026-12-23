@@ -1,7 +1,6 @@
 /**
  * More cases for scripts/prepush-guard.mjs, beside prepush-guard.test.mjs.
- * Every value here is made up. A `todo` is a gap the guard still has: its test
- * fails today, and node --test reports that without failing the run.
+ * Every value here is made up.
  */
 
 import assert from "node:assert/strict";
@@ -84,14 +83,14 @@ test("a private string that only a merge commit adds refuses", () => {
   assert.match(findings(), /main\.txt adds a private string/);
 });
 
-test("a binary file in a user-layer folder refuses", { todo: "git show prints no +++ line for a binary file, so its path is never checked" }, () => {
+test("a binary file in a user-layer folder refuses", () => {
   // Not .pdf: Git for Windows maps that to a text converter, which hides the gap there.
   put("output/resume.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
   commit("docs: add");
   assert.match(findings(), /output\/resume\.png is a user-layer file/);
 });
 
-test("a file renamed into a user-layer folder refuses", { todo: "a pure rename has no +++ line either" }, () => {
+test("a file renamed into a user-layer folder refuses", () => {
   mkdirSync(join(repo, "data"), { recursive: true });
   renameSync(join(repo, "notes", "a.txt"), join(repo, "data", "a.txt"));
   git("add", "notes/a.txt", "data/a.txt");
@@ -99,7 +98,7 @@ test("a file renamed into a user-layer folder refuses", { todo: "a pure rename h
   assert.match(findings(), /data\/a\.txt is a user-layer file/);
 });
 
-test("a bearer token in source refuses", { todo: "no pattern for a bearer token" }, () => {
+test("a bearer token in source refuses", () => {
   put("lib/client.mjs", `const headers = { Authorization: "Bearer ${"a1b2c3d4".repeat(5)}" };\n`);
   commit("feat: client");
   assert.match(findings(), /lib\/client\.mjs adds what looks like/);
@@ -110,32 +109,32 @@ for (const [what, line] of [
   ["Access audience tag", `ACCESS_AUD = "${"ab".repeat(32)}"`],
   ["Access team domain", 'ACCESS_TEAM_DOMAIN = "example.cloudflareaccess.com"'],
 ]) {
-  test(`a Cloudflare ${what} refuses`, { todo: "caught only when listed in private-strings.txt" }, () => {
+  test(`a Cloudflare ${what} refuses`, () => {
     put("cloud/wrangler.toml", `${line}\n`);
     commit("feat(cloud): config");
     assert.match(findings(), /cloud\/wrangler\.toml adds what looks like/);
   });
 }
 
-test("a private string on a line that starts with ++ refuses", { todo: "the added line reads as a +++ file header" }, () => {
+test("a private string on a line that starts with ++ refuses", () => {
   put("notes/b.txt", "++ Jane Doe\n");
   commit("docs: b");
   assert.match(findings(), /adds a private string/);
 });
 
-test("a user-layer file with an accent in its name refuses", { todo: "git quotes the path, so the folder check misses it" }, () => {
+test("a user-layer file with an accent in its name refuses", () => {
   put("data/r\u00e9sum\u00e9.txt", "x\n");
   commit("docs: add");
   assert.match(findings(), /is a user-layer file/);
 });
 
-test("a private string in a file name refuses", { todo: "only messages and added lines are checked" }, () => {
+test("a private string in a file name refuses", () => {
   put("notes/Jane Doe.txt", "x\n");
   commit("docs: add");
   assert.match(findings(), /private string/);
 });
 
-test("a push is refused when private-strings.txt is missing", { todo: "the guard only prints a warning" }, () => {
+test("a push is refused when private-strings.txt is missing", () => {
   put("lib/b.mjs", "export const b = 1;\n");
   const sha = commit("feat: b");
   const bare = join(root, "no-strings");
