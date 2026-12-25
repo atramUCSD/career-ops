@@ -42,17 +42,17 @@ hats model.
 
 ### Persona axes
 
-| Axis | Owner profile | Second profile | Riley (general) | New grad (not built) | EU (not built) |
-|---|---|---|---|---|---|
-| Role family | UI/UX, front end, forward deployed | embedded, firmware | data, backend | software engineer | backend |
-| Home metro | Southern California to Bay Area | California | Chicago | anywhere in the US | Berlin |
-| Clearance | held | held | none | none | n/a |
-| Sector bonus | none | government | none | none | none |
-| Hats model | on | off | off | off | off |
-| Years ceiling | none | set | 6 | 1 | none |
-| Work authorization | citizen | citizen | citizen | needs sponsorship | needs a permit |
-| Floor currency | USD | USD | USD | USD | EUR |
-| Checked by | live data | live data | `persona-e2e`, `persona-run` | nothing yet | nothing yet |
+| Axis | Riley (general) | New grad (not built) | EU (not built) |
+|---|---|---|---|
+| Role family | data, backend | software engineer | backend |
+| Home metro | Chicago | anywhere in the US | Berlin |
+| Clearance | none | none | n/a |
+| Sector bonus | none | none | none |
+| Hats model | off | off | off |
+| Years ceiling | 6 | 1 | none |
+| Work authorization | citizen | needs sponsorship | needs a permit |
+| Floor currency | USD | USD | EUR |
+| Checked by | `persona-e2e`, `persona-run` | nothing yet | nothing yet |
 
 The two unbuilt columns mark axes the system has no rule for yet. See
 [Open findings](#open-findings).
@@ -308,8 +308,8 @@ persona:
    is 62. A calendar floor of 65 therefore selects nothing for Riley, and gives
    no warning. Reading the description can lower these scores, through a gate,
    but can never raise them. The fix is a decision about the cap: lifting it for
-   rows whose description was read would rescale the second profile's scores,
-   and its floors would need retuning.
+   rows whose description was read would rescale every other profile without
+   hats, and their floors would need retuning.
 2. **The calendar step uses one Google account.** The alert chain runs
    `calendar-alert.mjs` for the owner only, so the `alerts.calendar` block in a
    separate layer never runs. Running it would place that person's events on
